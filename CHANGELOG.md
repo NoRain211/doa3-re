@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **CPU costumes**. Set **CPU Costumes** to Random in the launcher and CPU
+  opponents in Story, Time Attack and Survival (single and tag) wear a random
+  costume from those the select screen offers, where the game would give
+  their default one; Story's special picks stay. Off in netplay, and the
+  Japan 3.1 and Europe 3.2 builds only (USA 3.0 ignores
+  `RECOMP_RANDOM_CPU_COSTUMES=1`).
+
 ### Fixed
 
 - **Tag partners lost their swimsuits** (#150). Both women on a Tag

@@ -188,7 +188,8 @@ def launcher_settings():
                 "RECOMP_D3D_MSAA": str(int(settings.get("msaa", 1))),
                 "RECOMP_D3D_WIDESCREEN": "0" if screen == "4:3" else str(screen),
                 "RECOMP_AUDIO_GAIN": f"{int(settings.get('volume', 100)) / 100:.4f}",
-                "RECOMP_FREE_CAMERA": "1" if settings.get("free_camera") else "0"}
+                "RECOMP_FREE_CAMERA": "1" if settings.get("free_camera") else "0",
+                "RECOMP_RANDOM_CPU_COSTUMES": "1" if settings.get("random_cpu_costumes") else "0"}
     except (OSError, ValueError, TypeError, AttributeError, OverflowError):
         return {}
 

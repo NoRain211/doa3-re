@@ -17,6 +17,7 @@
 #include "kernel_abi.h"
 #include "free_camera_adapter.h"
 #include "menu_quit.h"
+#include "cpu_costume.h"
 
 #include <inttypes.h>
 #include <stddef.h>
@@ -146,6 +147,12 @@ void sub_001907A0(void)
    field of view in first (free_camera_adapter.c). */
 extern void sub_00027720_gen(void);
 void sub_00027720(void) { recomp_free_camera_build(sub_00027720_gen); }
+
+/* The CPU opponent's costume pick, cdecl (select slot, opponent index):
+   RECOMP_RANDOM_CPU_COSTUMES=1 turns its default picks random
+   (cpu_costume.c). */
+extern void sub_00076B30_gen(void);
+void sub_00076B30(void) { recomp_cpu_costume_pick(sub_00076B30_gen); }
 
 /* The main menu's Quit Game entry (menu_quit.c): the entry list (0x000CDCB0),
    its reader by position (0x000CDC80), the two help line updates

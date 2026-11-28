@@ -2,7 +2,7 @@
 // Windows launcher, built twice by tools/package_test.py with the C# compiler
 // every Windows ships (.NET Framework 4):
 //   Launcher.exe builds DOA3 from the player's disc, picks resolution,
-//     anti-aliasing, widescreen, renderer, volume, the free camera and the DOAXBV swimsuit switch,
+//     anti-aliasing, widescreen, renderer, volume, the free camera, the CPU costumes and the DOAXBV swimsuit switch,
 //     remembers them in private\launcher.json, then plays. An ISO, disc folder
 //     or default.xbe dropped on it opens the GAME page with that disc chosen.
 //   DOA3.exe (PLAY_ONLY) plays with the saved settings.
@@ -253,6 +253,7 @@ static class Game
         string shape = ScreenShape(settings);
         env["RECOMP_D3D_WIDESCREEN"] = shape == "4:3" ? "0" : shape;
         env["RECOMP_FREE_CAMERA"] = Bool(settings, "free_camera", false) ? "1" : "0";
+        env["RECOMP_RANDOM_CPU_COSTUMES"] = Bool(settings, "random_cpu_costumes", false) ? "1" : "0";
         env["RECOMP_AUDIO_GAIN"] = (Int(settings, "volume", 100) / 100.0).ToString(CultureInfo.InvariantCulture);
         if (Bool(settings, "swimsuits", true)) SwimsuitEnv(env, settings);
         else { env.Remove("RECOMP_DOAXBV_DISC"); env.Remove("RECOMP_COSTUME_PACK"); env.Remove("RECOMP_COSTUME_START_FAVORITE"); }
@@ -371,7 +372,7 @@ partial class LauncherForm : Form
     const int W = 960, H = 540, TopH = 44, Side = 30, FadeY = 334;
     const int PanelW = 480, Inset = 20, TabY = TopH + 12, TabH = 26, ListY = TabY + TabH + 18, RowH = 36, InfoY = H - 64;
 
-    readonly Row resolution, msaa, smaa, screen, renderer, volume, freeCamera, swimsuits, startFavorite, chooseDisc, chooseGame, movies, chooseVersion, updateRow, checkAtStart;
+    readonly Row resolution, msaa, smaa, screen, renderer, volume, freeCamera, cpuCostumes, swimsuits, startFavorite, chooseDisc, chooseGame, movies, chooseVersion, updateRow, checkAtStart;
     readonly Page[] pages;
     // The menu cursor picks a page, the row cursor a row on it; focus is on that row, or on the tabs when not inPage.
     int menu, row;
@@ -457,6 +458,8 @@ partial class LauncherForm : Form
             Index = savedVolume < 0 ? Volumes.Length - 1 : savedVolume, Default = Volumes.Length - 1 };
         // In a fight: click L3, then LB / LT (Player 1) or RB / RT (Player 2); X or B marks a favorite.
         freeCamera = Toggle("Free Camera", "In game, F1 or a right-stick click flies the camera", Game.Bool(settings, "free_camera", false), 0);
+        cpuCostumes = new Row { Label = "CPU Costumes", Info = "Random dresses CPU opponents in Story, Time Attack and Survival in any costume you can pick; offline only",
+            Names = new[] { "Default", "Random" }, Index = Game.Bool(settings, "random_cpu_costumes", false) ? 1 : 0 };
         swimsuits = Toggle("Swimsuits", "In a fight, click L3: LB / LT P1, RB / RT P2, X / B favorite, Y favorites only", Game.Bool(settings, "swimsuits", true), 1);
         startFavorite = Toggle("Start In Favorite", "Each fighter starts in her first favorite (L3 + X / B)", Game.Bool(settings, "swimsuit_start_favorite", false), 0);
         chooseDisc = new Row { Label = "DOAXBV Disc", Info = DiscName(), Action = "disc" };
@@ -476,8 +479,8 @@ partial class LauncherForm : Form
             new Page { Name = "VIDEO", Info = "Sets resolution, anti-aliasing, screen shape and the renderer",
                 Rows = PageRows(resolution, msaa, smaa, screen, renderer) },
             new Page { Name = "AUDIO", Info = "Sets the master volume", Rows = PageRows(volume) },
-            new Page { Name = "GAMEPLAY", Info = "Chooses the free camera and the DOAXBV swimsuits",
-                Rows = PageRows(freeCamera, swimsuits, startFavorite, chooseDisc) },
+            new Page { Name = "GAMEPLAY", Info = "Chooses the free camera, the CPU costumes and the DOAXBV swimsuits",
+                Rows = PageRows(freeCamera, cpuCostumes, swimsuits, startFavorite, chooseDisc) },
             new Page { Name = "UPDATE", Info = UpdateStatus(), Rows = PageRows(updateRow, checkAtStart) },
         };
         row = versions.Count > 0 ? 0 : GameDiscRow;
@@ -561,6 +564,7 @@ partial class LauncherForm : Form
             { "vulkan", renderer.Index == 1 },
             { "volume", Volumes[volume.Index] },
             { "free_camera", freeCamera.Index == 1 },
+            { "random_cpu_costumes", cpuCostumes.Index == 1 },
             { "swimsuits", swimsuits.Index == 1 }, { "swimsuit_start_favorite", startFavorite.Index == 1 },
             { "game_source", gameSource }, { "movies", movies.Index == 1 }, { "check_updates", checkAtStart.Index == 1 },
             { "version", ChosenName ?? savedVersion } };

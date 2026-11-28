@@ -699,6 +699,7 @@ if(RECOMP_PROGRAM_DIR)
         body_joints.c
         free_camera.c
         free_camera_adapter.c
+        cpu_costume.c
         menu_quit.c
         quit_icon.c
         scene_freeze.c
@@ -981,6 +982,8 @@ if(NOT MSVC)
 endif()
 add_executable(recomp_costume_teams_test costume_teams.c costume_teams_test.c)
 add_executable(recomp_quit_prompt_test quit_prompt.c quit_prompt_test.c)
+add_executable(recomp_cpu_costume_test cpu_costume.c cpu_costume_test.c)
+target_compile_definitions(recomp_cpu_costume_test PRIVATE RECOMP_DOA3_JP_BINDINGS)
 add_executable(recomp_menu_quit_test menu_quit.c quit_icon.c quit_prompt.c d3d_texture_model.c
     menu_quit_test.c)
 if(NOT MSVC)
@@ -1026,6 +1029,7 @@ add_test(NAME recomp-runtime-free-camera COMMAND recomp_free_camera_test)
 add_test(NAME recomp-runtime-costume-teams COMMAND recomp_costume_teams_test)
 add_test(NAME recomp-runtime-quit-prompt COMMAND recomp_quit_prompt_test)
 add_test(NAME recomp-runtime-menu-quit COMMAND recomp_menu_quit_test)
+add_test(NAME recomp-runtime-cpu-costume COMMAND recomp_cpu_costume_test)
 add_test(NAME recomp-runtime-overlay-text COMMAND recomp_overlay_text_test)
 add_test(NAME recomp-runtime-scene-freeze COMMAND recomp_scene_freeze_test)
 add_test(NAME recomp-runtime-screenshot COMMAND recomp_screenshot_test)

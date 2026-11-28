@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // macOS launcher: pick the installed version to play, resolution, anti-aliasing,
-// volume, widescreen and the
+// volume, widescreen, the CPU costumes and the
 // DOAXBV swimsuit switch (with the DOAXBV disc it builds swimsuits from),
 // remember them in private/launcher.json, then exit 0 so launcher.sh starts
 // the game. Mirrors tools/launcher.cs without SMAA (D3D11 only); its GAME
@@ -165,6 +165,8 @@ final class LauncherView: NSView {
                      volumes.firstIndex(of: intSetting("volume", 100)) ?? 0)
     let freeCamera = Row("Free Camera", "F1, \u{60} or a right-stick click flies the camera; P freezes the game",
                          ["Off", "On"], boolSetting("free_camera") ? 1 : 0)
+    let cpuCostumes = Row("CPU Costumes", "Random dresses CPU opponents in Story, Time Attack and Survival in any costume you can pick; offline only",
+                          ["Default", "Random"], boolSetting("random_cpu_costumes") ? 1 : 0)
     let swimsuits = Row("Swimsuits", "In a fight, click L3: LB / LT P1, RB / RT P2, X / B favorite",
                         ["Off", "On"], boolSetting("swimsuits", true) ? 1 : 0)
     let startFavorite = Row("Start In Favorite", "Each fighter starts in her first favorite (L3 + X / B)",
@@ -184,8 +186,8 @@ final class LauncherView: NSView {
         Page(name: "VIDEO", info: "Sets resolution, anti-aliasing and screen shape",
              rows: [resolution, msaa, screen]),
         Page(name: "AUDIO", info: "Sets the master volume", rows: [volume]),
-        Page(name: "GAMEPLAY", info: "Chooses the free camera and the DOAXBV swimsuits",
-             rows: [freeCamera, swimsuits, startFavorite, disc]),
+        Page(name: "GAMEPLAY", info: "Chooses the free camera, the CPU costumes and the DOAXBV swimsuits",
+             rows: [freeCamera, cpuCostumes, swimsuits, startFavorite, disc]),
         Page(name: "UPDATE", info: "Checks GitHub for a newer release and installs it", rows: [updateRow, checkAtStart]),
     ]
     // Focus is on the page tabs, or (inPage) on the current page's row. It opens on Start Game, or
@@ -439,6 +441,7 @@ final class LauncherView: NSView {
             "volume": volumes[volume.index],
             "screen": screen.index == 3 ? ultrawideShape() : screens[screen.index],
             "free_camera": freeCamera.index == 1,
+            "random_cpu_costumes": cpuCostumes.index == 1,
             "check_updates": checkAtStart.index == 1,
             // Without an installed version the saved pick stays.
             "version": versionName.isEmpty ? settings["version"] as? String ?? "" : versionName,

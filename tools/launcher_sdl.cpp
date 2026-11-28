@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Linux launcher: pick the installed version to play, resolution,
-// anti-aliasing, volume, widescreen and the
+// anti-aliasing, volume, widescreen, the CPU costumes and the
 // DOAXBV swimsuit switch (its disc: private/doaxbv-path.txt or an .iso there),
 // remember them in private/launcher.json, then exit 0 so run_game.py starts
 // the game. Mirrors tools/launcher.cs without SMAA (Direct3D 11 only), and its
@@ -36,9 +36,9 @@ const int kVolumes[] = {100, 75, 50, 25, 0};
 
 // Tab names are short: all five must fit the 320-pixel panel.
 // Every item before CHOOSE_ISO is a setting with choices; the rest are buttons, so they come last and have no choice count.
-enum Item { RESOLUTION, MSAA, VOLUME, WIDESCREEN, FREE_CAMERA, SWIMSUITS, START_FAVORITE, CHECK_UPDATES, MOVIES, VERSION,
+enum Item { RESOLUTION, MSAA, VOLUME, WIDESCREEN, FREE_CAMERA, RANDOM_CPU_COSTUMES, SWIMSUITS, START_FAVORITE, CHECK_UPDATES, MOVIES, VERSION,
             CHOOSE_ISO, CHOOSE_FOLDER, BUILD, UPDATE, PLAY, ITEM_COUNT };
-const char *kLabels[] = {"RESOLUTION", "MSAA", "VOLUME", "SCREEN", "FREE CAMERA", "SWIMSUITS", "START IN FAVORITE", "CHECK AT START",
+const char *kLabels[] = {"RESOLUTION", "MSAA", "VOLUME", "SCREEN", "FREE CAMERA", "CPU COSTUMES", "SWIMSUITS", "START IN FAVORITE", "CHECK AT START",
                          "MOVIES", "VERSION", "DISC ISO", "DISC FOLDER", "BUILD", "UPDATE", "START GAME"};
 // Each row's information line; the panel shows two lines of it.
 const char *kRowInfo[] = {"Sets the render resolution. 480p opens in a window",
@@ -46,6 +46,7 @@ const char *kRowInfo[] = {"Sets the render resolution. 480p opens in a window",
                           "Sets the master volume",
                           "Wider 3D view. The HUD and menus stay 4:3",
                           "In game, F1 or a right-stick click flies the camera; P freezes",
+                          "Random gives CPU opponents any costume you can pick in Story, Time Attack and Survival; offline only",
                           "In a fight, click L3: LB / LT P1, RB / RT P2, X / B favorite",
                           "Each fighter starts in her first favorite (L3 + X / B)",
                           "Looks for a newer release when the launcher opens",
@@ -61,7 +62,7 @@ static_assert(std::size(kRowInfo) == ITEM_COUNT, "kRowInfo needs one line per It
 
 // How many values each setting steps through, before the buttons.
 const int kCounts[] = {static_cast<int>(std::size(kHeights)), static_cast<int>(std::size(kSamples)),
-    static_cast<int>(std::size(kVolumes)), static_cast<int>(std::size(kScreens)), 2, 2, 2, 2, 2,
+    static_cast<int>(std::size(kVolumes)), static_cast<int>(std::size(kScreens)), 2, 2, 2, 2, 2, 2,
     0}; // VERSION: count() gives the installed versions
 static_assert(std::size(kCounts) == CHOOSE_ISO, "kCounts needs one count per setting");
 
@@ -71,7 +72,7 @@ const Page kPages[] = {
     {"VIDEO", "Sets resolution, anti-aliasing and screen shape", {RESOLUTION, MSAA, WIDESCREEN}},
     {"AUDIO", "Sets the master volume", {VOLUME}},
     {"GAMEPLAY", "Swimsuits need your DOAXBV disc: an .iso in private/ or doaxbv-path.txt",
-     {FREE_CAMERA, SWIMSUITS, START_FAVORITE}},
+     {FREE_CAMERA, RANDOM_CPU_COSTUMES, SWIMSUITS, START_FAVORITE}},
     {"UPDATE", "Checks GitHub for a newer release and installs it", {UPDATE, CHECK_UPDATES}},
 };
 constexpr int kPageCount = static_cast<int>(std::size(kPages)), kGamePage = 0, kUpdatePage = 4;
@@ -86,6 +87,7 @@ struct Settings {
     int volume = 100;
     std::string screen = "4:3";
     bool free_camera = false;  // F1, ` or the right stick's click takes the camera
+    bool random_cpu_costumes = false; // CPU opponents wear any costume the select screen offers
     bool swimsuits = true;   // DOAXBV swimsuits from private/doaxbv-path.txt or an .iso in private/
     bool start_favorite = false;
     bool check_updates = true; // look for a newer release when the launcher opens
@@ -163,6 +165,7 @@ Settings loadSettings(const std::string &path)
     if (jsonValue(text, "widescreen", value)) settings.screen = value == "true" ? "16:9" : "4:3";
     if (jsonValue(text, "screen", value) && value.size() > 2) settings.screen = value.substr(1, value.size() - 2);
     if (jsonValue(text, "free_camera", value)) settings.free_camera = value == "true";
+    if (jsonValue(text, "random_cpu_costumes", value)) settings.random_cpu_costumes = value == "true";
     if (jsonValue(text, "swimsuits", value)) settings.swimsuits = value != "false";
     if (jsonValue(text, "swimsuit_start_favorite", value)) settings.start_favorite = value == "true";
     if (jsonValue(text, "check_updates", value)) settings.check_updates = value != "false";
@@ -178,6 +181,7 @@ bool saveSettings(const std::string &path, const Settings &settings)
          << ",\n  \"smaa\": false,\n  \"volume\": " << settings.volume
          << ",\n  \"screen\": \"" << settings.screen << '"'
          << ",\n  \"free_camera\": " << (settings.free_camera ? "true" : "false")
+         << ",\n  \"random_cpu_costumes\": " << (settings.random_cpu_costumes ? "true" : "false")
          << ",\n  \"swimsuits\": " << (settings.swimsuits ? "true" : "false")
          << ",\n  \"swimsuit_start_favorite\": " << (settings.start_favorite ? "true" : "false")
          << ",\n  \"movies\": " << (settings.movies ? "true" : "false")
@@ -305,6 +309,7 @@ struct Launcher {
         case MSAA: return kSamples[choice[item]] == 1 ? "OFF" : std::to_string(kSamples[choice[item]]) + "X";
         case VOLUME: return kVolumes[choice[item]] == 0 ? "MUTE" : std::to_string(kVolumes[choice[item]]) + "%";
         case WIDESCREEN: return kScreens[choice[item]];
+        case RANDOM_CPU_COSTUMES: return choice[item] ? "RANDOM" : "DEFAULT";
         case VERSION: return versions.empty() ? "NONE" : upper(versions[choice[item]].name);
         case CHOOSE_ISO:
         case CHOOSE_FOLDER: return "CHOOSE";
@@ -855,6 +860,7 @@ int main(int argc, char **argv)
         if (settings.screen == kScreens[i]) launcher.choice[WIDESCREEN] = i;
     }
     launcher.choice[FREE_CAMERA] = settings.free_camera ? 1 : 0;
+    launcher.choice[RANDOM_CPU_COSTUMES] = settings.random_cpu_costumes ? 1 : 0;
     launcher.choice[SWIMSUITS] = settings.swimsuits ? 1 : 0;
     launcher.choice[START_FAVORITE] = settings.start_favorite ? 1 : 0;
     launcher.choice[CHECK_UPDATES] = settings.check_updates ? 1 : 0;
@@ -991,6 +997,7 @@ int main(int argc, char **argv)
                 : "64:27";
         }
         settings.free_camera = launcher.choice[FREE_CAMERA] != 0;
+        settings.random_cpu_costumes = launcher.choice[RANDOM_CPU_COSTUMES] != 0;
         settings.swimsuits = launcher.choice[SWIMSUITS] != 0;
         settings.start_favorite = launcher.choice[START_FAVORITE] != 0;
         settings.check_updates = launcher.choice[CHECK_UPDATES] != 0;

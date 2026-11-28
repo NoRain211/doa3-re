@@ -10,6 +10,7 @@ extern "C" {
 #include "d3d_frame_adapter.h"
 #include "fiber_adapter.h"
 #include "free_camera_adapter.h"
+#include "cpu_costume.h"
 #include "input_host_win32.h"
 #include "perf_overlay.h"
 #include "save_transaction.h"
@@ -244,6 +245,7 @@ void bootGuest()
     /* The free camera and the scene freeze run only with RECOMP_FREE_CAMERA=1,
        and never online; off, input samples and task switches go unhooked. */
     recomp_free_camera_install(recomp_netplay_session_enabled() || recomp_synctest_enabled());
+    recomp_cpu_costume_install(recomp_netplay_session_enabled() || recomp_synctest_enabled());
     recomp_menu_quit_install();
 
     if (!recomp_dispatch(xbe.selectedEntryPoint)) {
