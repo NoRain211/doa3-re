@@ -293,6 +293,35 @@ static int real_clock_output(int *passed)
     *passed &= expect(submitted(200u, 150.0f), "a redundant SetFrequency plays on into the fill");
     call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
 
+    /* A Lock after the Unlock keeps the fill that Unlock committed. */
+    buffer = real_clock_buffer(passed, 2000u);
+    call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
+    pump_at(20u, 20u, passed);
+    pump_at(40u, 40u, passed);
+    call(0x001c75ddu, (uint32_t[]){buffer, 80u, 600u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    call(0x001c6b77u, (uint32_t[]){buffer, 0u, 0u, 0u, 0u}, 5u, passed);
+    pump_at(40u, 50u, passed);
+    *passed &= expect(submitted(20u, 40.0f), "the relock case starts at the guest cursor");
+    call(0x001c75ddu, (uint32_t[]){buffer, 0u, 20u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    pump_at(40u, 150u, passed);
+    *passed &= expect(submitted(200u, 50.0f), "an untimed Lock keeps the committed fill");
+    call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
+
+    /* A small fill ending at the cursor was just heard: no lap, the floor stays. */
+    buffer = real_clock_buffer(passed, 2000u);
+    call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
+    pump_at(20u, 20u, passed);
+    pump_at(200u, 200u, passed); /* resync at a 200 ms cursor, 400 bytes */
+    call(0x001c75ddu, (uint32_t[]){buffer, 380u, 20u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    call(0x001c6b77u, (uint32_t[]){buffer, 0u, 0u, 0u, 0u}, 5u, passed);
+    pump_at(200u, 210u, passed);
+    pump_at(200u, 250u, passed);
+    *passed &= expect(submitted(80u, 210.0f), "a small fill at the cursor keeps the 50 ms floor");
+    calls = recomp_test_dsound_output_calls();
+    pump_at(200u, 260u, passed);
+    *passed &= expect(recomp_test_dsound_output_calls() == calls, "a small fill at the cursor grants no lap");
+    call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
+
     /* A muted span neither plays nor moves the place; a long freeze resyncs it. */
     buffer = real_clock_buffer(passed, 2000u);
     call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);

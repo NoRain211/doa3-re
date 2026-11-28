@@ -923,10 +923,10 @@ static void buffer_lock(void)
     /* The span this Lock fills ends this long after the play cursor: host
        output may play into it while guest time stands still, so commit the
        span the game filled last (the next Lock or the Unlock does it). Only a
-       ring looping the whole buffer is timed, and a fill of all of it or one
-       ending at the cursor spans a whole lap. A fill the cursor has already
+       ring looping the whole buffer is timed, and a fill of all of it, or of
+       most of it ending at the cursor, spans a whole lap. A fill the cursor has already
        passed repeats only what was heard, so it keeps the fixed bound. */
-    buffer->filled_until_ms = buffer->locked_until_ms;
+    if (buffer->locked_until_ms != 0u) buffer->filled_until_ms = buffer->locked_until_ms;
     buffer->locked_until_ms = 0u;
     if (bytes != 0u && buffer->model.playing && buffer->model.loop_start_bytes == 0u &&
         buffer->model.loop_end_bytes == buffer->model.size_bytes &&
@@ -938,7 +938,10 @@ static void buffer_lock(void)
         /* Forward from the cursor to the fill's end; it is inside the fill, and
            so genuinely ahead, only when that distance is at most the fill. */
         const uint32_t ahead = (end + size - cursor) % size;
-        if (bytes == size || ahead == 0u) {
+        /* shortcut: a fill ending at the cursor spans a lap only when it covers
+           at least half the ring (written up to the play cursor); measure the
+           game's real fill sizes if a smaller one turns up. */
+        if (bytes == size || (ahead == 0u && bytes >= size / 2u)) {
             buffer->locked_until_ms = now + ms_for_bytes(&buffer->model, buffer->model.size_bytes);
         } else if (ahead <= bytes) {
             buffer->locked_until_ms = now + ms_for_bytes(&buffer->model, decoded_bytes(buffer, ahead));
