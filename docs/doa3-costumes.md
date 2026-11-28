@@ -3,6 +3,8 @@
 How the game finds, lists and loads the costumes in its title save folder
 (`TDATA/54430001`), and what limits them. Addresses are USA 3.0 first, then
 Japan 3.1. Europe 3.2 reads a different title ID and gets no mod costumes.
+DOA3++ uses the Japan addresses, and the build installs its costumes into
+`TDATA/54430000` ([DOA3++](doa3-pp.md)).
 
 ## Limits
 
