@@ -12,7 +12,7 @@ enum {
     STICK_IDLE = 16000,
 };
 
-static bool open, requested;
+static bool open, chosen;
 static bool back_held[RECOMP_INPUT_PORT_COUNT];
 static uint64_t back_since[RECOMP_INPUT_PORT_COUNT];
 static bool latched[RECOMP_INPUT_PORT_COUNT]; /* swallowed until the pad is let go */
@@ -30,18 +30,17 @@ static bool pad_idle(const RecompInputGamepad *pad)
 
 bool recomp_quit_prompt_open(void)
 {
-    return open || requested;
+    return open || chosen;
 }
 
-void recomp_quit_prompt_request(void)
+void recomp_quit_prompt_choose(void)
 {
-    requested = !open;
+    chosen = !open;
 }
 
 static RecompQuitEvent open_prompt(void)
 {
     open = true;
-    requested = false;
     for (unsigned i = 0u; i < RECOMP_INPUT_PORT_COUNT; ++i) latched[i] = true;
     memset(back_held, 0, sizeof back_held);
     return RECOMP_QUIT_OPENED;
@@ -54,8 +53,12 @@ RecompQuitEvent recomp_quit_prompt_filter(uint32_t port, RecompInputGamepad *pad
         back_held[port] = false; /* a pad plugged in later starts a fresh hold */
         return RECOMP_QUIT_NONE;
     }
-    RecompQuitEvent event = requested ? open_prompt() : RECOMP_QUIT_NONE;
-    if (!open) {
+    RecompQuitEvent event = RECOMP_QUIT_NONE;
+    if (chosen) {
+        chosen = false;
+        open_prompt();
+        event = RECOMP_QUIT_CHOSEN;
+    } else if (!open) {
         const bool back = !latched[port] && (pad->buttons & BUTTON_BACK) != 0u;
         if (back && !back_held[port]) back_since[port] = now_ms;
         back_held[port] = back;

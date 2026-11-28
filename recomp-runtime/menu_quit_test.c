@@ -261,13 +261,13 @@ int main(void)
     press(1u, 0x10u, 0u);
     originals = 0u;
     call(recomp_menu_quit_update, &zero, 0u);
-    expect("A on Quit Game asks instead of confirming", originals == 0u && recomp_quit_prompt_open() &&
+    expect("A on Quit Game quits instead of confirming", originals == 0u && recomp_quit_prompt_open() &&
         sounds == 1u && last_sound == 0x24u);
     call(recomp_menu_quit_update, &zero, 0u);
-    expect("while it asks the game runs on", originals == 1u && sounds == 1u);
-    /* Open the prompt for real and cancel it, to start afresh. */
+    expect("until the runner quits the game runs on", originals == 1u && sounds == 1u);
+    /* Take the quit, then cancel it as a pending save allows, to start afresh. */
     RecompInputGamepad pad = {0};
-    expect("the filter opens the requested prompt", recomp_quit_prompt_filter(0u, &pad, 100u) == RECOMP_QUIT_OPENED);
+    expect("the filter quits without asking", recomp_quit_prompt_filter(0u, &pad, 100u) == RECOMP_QUIT_CHOSEN);
     pad.analog_buttons[1] = 0x20u;
     pad.buttons = 0u;
     for (unsigned i = 0u; i < 3u && recomp_quit_prompt_open(); ++i) recomp_quit_prompt_filter(0u, &pad, 200u + i);

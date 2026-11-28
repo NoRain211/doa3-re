@@ -9,6 +9,12 @@
   9 rows to a page; Left and Right flip pages. The build now installs every
   costume from the packs, not only the 6 or 7 the old menu showed.
 
+### Changed
+
+- **Quit Game quits without asking.** A on the main menu's Quit Game now
+  quits to the desktop once any save in progress is written, without the
+  quit prompt. Holding Back still asks.
+
 ### Fixed
 
 - **Mod costumes hid Booster Disc costumes** (#131). The select menu shows 6

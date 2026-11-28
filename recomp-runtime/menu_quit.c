@@ -21,8 +21,8 @@
 
    Quit Game is one more position after the listed ones: the count grows by
    one and the two readers answer for that position from an entry of the
-   runner's. Its confirm never reaches the game: the update opens the quit
-   prompt instead, so no transition starts and keeping on needs no undoing.
+   runner's. Its confirm never reaches the game: the update quits as the quit
+   prompt's A does, with no prompt, so no transition starts.
 
    The game draws a sprite by id through a record table: 0x002fd668 holds a
    12-byte record per id (rectangle, then the index of its texture slot in the
@@ -620,8 +620,8 @@ void recomp_menu_quit_update(RecompFunction original)
         kernel_call_guest(PLAY_SOUND, arguments, 2u);
 #endif
         recomp_runtime.registers.esi = esi;
-        recomp_quit_prompt_request();
-        fprintf(stderr, "recomp menu quit: asking\n");
+        recomp_quit_prompt_choose();
+        fprintf(stderr, "recomp menu quit: quitting\n");
         kernel_return_caller_cleanup(eax);
         return;
     }

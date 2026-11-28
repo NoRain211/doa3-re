@@ -91,6 +91,12 @@ void quitPrompt(std::uint32_t port, RecompInputGamepad *gamepad)
         break;
     case RECOMP_QUIT_CHOSEN:
         quitChosen = true;
+        // Quit Game opens no prompt, so say why the pads wait and that B still keeps playing.
+        if (recomp_save_pending()) {
+            recomp_overlay_set_title(&text, "Quitting once the save is written");
+            recomp_overlay_set_hint(&text, "B keep playing");
+            recomp_overlay_publish(RECOMP_OVERLAY_QUIT_PROMPT, &text);
+        }
         break;
     case RECOMP_QUIT_NONE:
         break;
