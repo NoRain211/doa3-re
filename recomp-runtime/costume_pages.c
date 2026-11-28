@@ -26,8 +26,6 @@ void costume_tables_add(CostumeTables *tables, unsigned prefix, const char *name
     bool cat = dot != NULL && strcmp(dot + 1, "cat") == 0;
     if (!xpr && !cat) return;
 
-    /* Checked first, so a full table never leaves a slot that cannot be completed. */
-    if (tables->name_count == COSTUME_NAMES) return;
     uint8_t key = (uint8_t)(high << 4 | low);
     CostumeSlot *slots = tables->slots[prefix];
     unsigned *count = &tables->slot_count[prefix];
@@ -39,7 +37,8 @@ void costume_tables_add(CostumeTables *tables, unsigned prefix, const char *name
         ++*count;
     }
     /* A second file for the same half (kas0Aold.xpr after kas0A.xpr) replaces
-       the first in its entry, so names never outnumber slot halves. */
+       the first in its entry, so names never outnumber the slot halves the
+       table is sized for. */
     int16_t half = xpr ? slots[i].xpr : slots[i].cat;
     unsigned index = half >= 0 ? (unsigned)half : tables->name_count++;
     strncpy(tables->names[index], name, COSTUME_NAME_SIZE - 1);

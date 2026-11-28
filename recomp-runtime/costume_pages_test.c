@@ -69,6 +69,9 @@ int main(void)
     for (unsigned prefix = 0; prefix < COSTUME_PREFIXES; ++prefix)
         all = all && costume_tables_count(&tables, prefix) == COSTUME_MAX;
     check(all, "every prefix holds 64 costumes");
+    costume_tables_add(&tables, 18, "abc3Fold.cat");
+    check(costume_tables_get(&tables, 18, 63, &xpr, &cat) && strcmp(cat, "abc3Fold.cat") == 0,
+          "a later file wins in a full table");
 
     unsigned first, count;
     costume_page_rows(5, 4, &first, &count);
