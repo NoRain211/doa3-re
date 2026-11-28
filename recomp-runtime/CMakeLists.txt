@@ -182,6 +182,11 @@ set(RECOMP_PROGRAM_MANIFEST_SHA256 "" CACHE STRING
 option(RECOMP_DOA3_JP "The lifted XBE is Japan 3.1 (D3D8 4134)" OFF)
 # Europe 3.2 is XDK 4134 too: it takes the Japan bindings at Europe addresses.
 option(RECOMP_DOA3_EUR "The lifted XBE is Europe 3.2 (D3D8 4134)" OFF)
+# DOA3++ 1.46a is a mod of the Japan XBE: the Japan bindings plus doa3_pp.c.
+option(RECOMP_DOA3_PP "The lifted XBE is DOA3++ 1.46a (Japan 3.1 mod)" OFF)
+if(RECOMP_DOA3_PP)
+    set(RECOMP_DOA3_JP ON)
+endif()
 if(RECOMP_DOA3_EUR)
     set(RECOMP_DOA3_JP ON)
     set(RECOMP_PROGRAM_FORWARDS program_forwards_eur.c)
@@ -672,6 +677,7 @@ if(RECOMP_PROGRAM_DIR)
     # into both runners, so the generated program compiles once.
     add_library(recomp_program_objects OBJECT
         doa3_collision_adapter.c
+        doa3_pp.c
         costume_pages.c
         costume_pages_adapter.c
         runtime.c
@@ -792,7 +798,8 @@ if(RECOMP_PROGRAM_DIR)
         # guest state across machines (recomp_types.h).
         RECOMP_PORTABLE_MATH
         $<$<BOOL:${RECOMP_DOA3_JP}>:RECOMP_DOA3_JP_BINDINGS>
-        $<$<BOOL:${RECOMP_DOA3_EUR}>:RECOMP_DOA3_EUR_BINDINGS>)
+        $<$<BOOL:${RECOMP_DOA3_EUR}>:RECOMP_DOA3_EUR_BINDINGS>
+        $<$<BOOL:${RECOMP_DOA3_PP}>:RECOMP_DOA3_PP_BINDINGS>)
     target_include_directories(recomp_program_objects PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../xbe")
@@ -1186,6 +1193,9 @@ add_test(NAME recomp-runtime-unpaced COMMAND "${CMAKE_COMMAND}" -E env
 
 add_executable(recomp_doa3_collision_test doa3_collision_test.c doa3_collision_adapter.c)
 add_test(NAME recomp-runtime-doa3-collision COMMAND recomp_doa3_collision_test)
+
+add_executable(recomp_doa3_pp_test doa3_pp_test.c doa3_pp.c)
+add_test(NAME recomp-runtime-doa3-pp COMMAND recomp_doa3_pp_test)
 
 add_executable(recomp_costume_pages_test costume_pages.c costume_pages_test.c)
 add_test(NAME recomp-runtime-costume-pages COMMAND recomp_costume_pages_test)

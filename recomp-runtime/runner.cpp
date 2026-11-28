@@ -536,10 +536,14 @@ bool mapXbe(
             error = "XBE section leaves its source or guest-RAM range";
             return false;
         }
+        // DOA3++ patches .text, .rdata and .data but keeps the retail
+        // digests; the build pins its default.xbe by SHA-256 instead.
+#ifndef RECOMP_DOA3_PP_BINDINGS
         if (!section.digestMatches) {
             error = "XBE section digest mismatch: " + section.name;
             return false;
         }
+#endif
 
         std::memset(
             memory.data() + section.virtualAddress,
