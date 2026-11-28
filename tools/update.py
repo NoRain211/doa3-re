@@ -144,7 +144,7 @@ def unpack(package):
 def main(argv):
     if len(argv) != 1 or argv[0] not in ("check", "install"):
         sys.exit("usage: update.py check|install")
-    for old in [*ROOT.glob("*.exe.old"), *ROOT.glob("tools/python/**/*.old")]:
+    for old in [*ROOT.glob("*.exe.old"), *ROOT.glob("*.dll.old"), *ROOT.glob("tools/python/**/*.old")]:
         try:
             old.unlink()
         except OSError:

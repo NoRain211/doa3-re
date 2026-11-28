@@ -134,6 +134,19 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual((Path(elsewhere) / "README.md").read_text(), "mine")
             self.assertEqual((root / "VERSION").read_text(), "2")
 
+    def test_main_removes_every_swapped_file_left_behind(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(update, "ROOT", Path(folder)):
+            root = update.ROOT
+            (root / "tools" / "python").mkdir(parents=True)
+            # A running exe or loaded DLL is renamed aside on the next start, SDL3.dll included.
+            leftovers = [root / "DOA3.exe.old", root / "SDL3.dll.old",
+                         root / "tools" / "python" / "python.exe.old"]
+            for file in leftovers:
+                file.write_text("old")
+            with mock.patch.object(update, "installed", return_value=None), mock.patch("builtins.print"):
+                self.assertEqual(update.main(["check"]), update.FAILED)
+            self.assertEqual([file for file in leftovers if file.exists()], [])
+
     def test_main_reports_a_truncated_download(self):
         with mock.patch.object(update, "installed", return_value="1"),                 mock.patch.object(update, "newer", side_effect=update.http.client.IncompleteRead(b"")),                 mock.patch("builtins.print") as shown:
             self.assertEqual(update.main(["check"]), update.FAILED)
