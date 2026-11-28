@@ -11,6 +11,11 @@ server replaced the room protocol with its Xbox Live service, so it can no
 longer serve DOA3's HOST ONLINE and FIND MATCH, and DOA3 keeps this copy
 (#135).
 
+DOA2U's Xbox Live work stays there too. DOA3 has no Live service layer, so
+the Live and Live-server fixes in doa2u-re (#332, #340, #342, #347, #350,
+#352, #353, #355, #356, #359 and #367) have nothing here to change: porting
+one would start that layer, not move a fix.
+
 ## Why one UDP server
 
 The server must see each player's public UDP address and, for the relay,
