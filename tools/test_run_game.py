@@ -3,6 +3,7 @@
 picks which installed version plays."""
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -249,6 +250,20 @@ class UpdateRebuildTests(unittest.TestCase):
                 patch("run_game.subprocess.call", return_value=1), \
                 self.assertRaisesRegex(ValueError, "update to 0.9.0 failed"):
             rebuild_after_update(self.version)
+
+    def test_a_missing_play_folder_plays_the_earlier_build_or_says_so(self):
+        self.record("0.8.2")
+        (self.root / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+        shutil.rmtree(self.root / "private" / "play-disc")
+        with patch("run_game.subprocess.call") as call:
+            with self.assertRaisesRegex(ValueError, "missing"):
+                rebuild_after_update(self.version)
+            runner(self.version).parent.mkdir(parents=True)
+            runner(self.version).write_text("", encoding="utf-8")
+            with patch("builtins.print") as shown:
+                rebuild_after_update(self.version)
+            call.assert_not_called()
+        self.assertTrue(any("earlier build" in c.args[0] for c in shown.call_args_list))
 
     def test_a_failed_rebuild_plays_the_earlier_build(self):
         self.record("0.8.2")

@@ -213,12 +213,19 @@ def rebuild_after_update(version):
     if built == release:
         return
     disc = ROOT / "private" / version["play_disc"]
+    if not disc.is_dir():
+        # Without this version's play folder the build would take whichever disc was used last.
+        if runner(version).is_file():
+            print(f"Updated to {release}, but {disc} is missing; playing the earlier build."
+                  " Run ./build_game.sh with your disc to build it again.", file=sys.stderr)
+            return
+        raise ValueError(f"Updated to {release}, but {disc} is missing. Run ./build_game.sh with your disc")
     print(f"Updated to {release}: building the game again before it starts. This takes a while.", flush=True)
     # SteamOS has no compiler; its script builds in the container that made the first build.
     # Otherwise the build script runs, as the player would.
     command = [str(ROOT / ("build_steamdeck.sh" if on_steamos() else "build_game.sh"))]
-    if disc.is_dir():  # the installed disc, so this version is the one built; keep its movie choice
-        command += [str(disc), "--no-movies" if movies_cut(disc) else "--movies"]
+    # The installed disc, so this version is the one built; keep its movie choice.
+    command += [str(disc), "--no-movies" if movies_cut(disc) else "--movies"]
     if subprocess.call(command, cwd=ROOT):
         if runner(version).is_file():
             print(f"The build after the update to {release} failed; playing the earlier build.", file=sys.stderr)
