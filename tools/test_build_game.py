@@ -448,7 +448,7 @@ class ProgramReuseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             lifter = Path(folder) / "lifter"
             (lifter / ".git").mkdir(parents=True)
-            answers = {"rev-parse": "abc\n", "status": "\n", "diff": b""}
+            answers = {"rev-parse": "abc\n", "status": "\n", "diff": b"", "ls-files": b""}
 
             def git(args, **kwargs):
                 return answers[args[1]]
@@ -461,6 +461,13 @@ class ProgramReuseTests(unittest.TestCase):
                 self.assertTrue(edited.startswith("abc+"), edited)
                 answers["diff"] = b"-old\n+other\n"
                 self.assertNotEqual(build_game.lifter_revision(), edited)
+                answers["status"] += "?? tools/new.py\n"
+                answers["ls-files"] = b"tools/new.py\0"
+                (lifter / "tools").mkdir()
+                (lifter / "tools" / "new.py").write_bytes(b"one")
+                with_new = build_game.lifter_revision()
+                (lifter / "tools" / "new.py").write_bytes(b"two")
+                self.assertNotEqual(build_game.lifter_revision(), with_new)
 
     def test_a_reused_program_builds_over_the_previous_logs(self):
         class FakeProcess:

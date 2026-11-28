@@ -120,8 +120,13 @@ def lifter_revision():
         return next(link["commit"] for link in manifest["gitlinks"] if link["path"] == "tools/xboxrecomp")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=LIFTER, text=True).strip()
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=LIFTER, text=True).strip():
-        diff = subprocess.check_output(["git", "diff", "HEAD"], cwd=LIFTER)
-        revision += "+" + hashlib.sha256(diff).hexdigest()[:12]
+        digest = hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD"], cwd=LIFTER))
+        # git diff leaves out new files, so hash their names and contents too.
+        untracked = subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard", "-z"],
+                                            cwd=LIFTER)
+        for name in sorted(filter(None, untracked.split(b"\0"))):
+            digest.update(name + b"\0" + (LIFTER / name.decode()).read_bytes())
+        revision += "+" + digest.hexdigest()[:12]
     return revision
 
 
