@@ -109,7 +109,7 @@ controller to quit to the desktop: **A** quits once any save in progress is
 written, **B** keeps playing. The game still sees the held Back before the
 panel opens, so it can reset training or skip a cutscene on the way. A netplay
 session keeps the prompt closed. The main menu's last entry, **Quit Game**,
-asks the same on Japan 3.1 and USA 3.0; Europe 3.2 has no such entry yet, so
+quits without asking on Japan 3.1 and USA 3.0, also once any save is written; Europe 3.2 has no such entry yet, so
 quit there with held Back or by closing the window.
 
 `recomp-runtime/` started from doaxbv-re at `f6ad13e`. Its DOAXBV address

@@ -78,14 +78,15 @@ int main(void)
     recomp_quit_prompt_filter(2u, &pad, 10550u);
     expect("a resting trigger lets the pad go", step(2u, 0u, 1, 0, 10560u, &pad) == RECOMP_QUIT_NONE &&
         pad.analog_buttons[0] == PRESS);
-    /* Quit Game in the main menu asks as a held Back does, and the A that chose it waits. */
-    recomp_quit_prompt_request();
-    expect("a request counts as open at once", recomp_quit_prompt_open());
-    expect("the next filter opens it", step(1u, 0u, 1, 0, 10570u, &pad) == RECOMP_QUIT_OPENED &&
+    /* Quit Game in the main menu quits without asking, and the A that chose it never reaches the game. */
+    recomp_quit_prompt_choose();
+    expect("a choice counts as open at once", recomp_quit_prompt_open());
+    expect("the next filter quits", step(1u, 0u, 1, 0, 10570u, &pad) == RECOMP_QUIT_CHOSEN &&
         pad.analog_buttons[0] == 0u);
-    step(1u, 0u, 0, 0, 10580u, &pad);
-    expect("A is taken once let go", step(1u, 0u, 1, 0, 10590u, &pad) == RECOMP_QUIT_CHOSEN);
-    recomp_quit_prompt_request();
-    expect("asking again while open does nothing more", step(1u, 0u, 0, 1, 10600u, &pad) == RECOMP_QUIT_CANCELLED);
+    expect("the pads stay idle until the run ends", step(1u, 0u, 1, 0, 10580u, &pad) == RECOMP_QUIT_NONE &&
+        pad.analog_buttons[0] == 0u && recomp_quit_prompt_open());
+    recomp_quit_prompt_choose();
+    step(1u, 0u, 0, 0, 10590u, &pad);
+    expect("choosing again while open does nothing more", step(1u, 0u, 0, 1, 10600u, &pad) == RECOMP_QUIT_CANCELLED);
     return failures == 0 ? 0 : 1;
 }
