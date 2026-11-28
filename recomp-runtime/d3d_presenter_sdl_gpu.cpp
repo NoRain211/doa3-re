@@ -3,6 +3,7 @@
 #include "input_keyboard_win32.h"
 #include "overlay_sdl_gpu.h"
 #include "screenshot.h"
+#include "d3d_cas.h"
 #include "d3d_draw_model.h"
 #include "d3d_sdl_gpu_state.h"
 #include "d3d_texture_model.h"
@@ -452,6 +453,7 @@ struct RecompD3dPresenter {
     // SetGammaRamp applies when a frame is shown; guest reads stay uncorrected.
     bool gamma_enabled = false;
     float gamma_ramp[256][4]{};
+    float sharpen = 0.0f;  // RECOMP_D3D_SHARPEN: CAS sharpness in the gamma pass, 0 for off
     SDL_GPUGraphicsPipeline *gamma_pipeline = nullptr;
     SDL_GPUTexture *gamma_target = nullptr;
     unsigned frame_dump_count = 0u;
@@ -2341,10 +2343,11 @@ void precompileBootShaders(RecompD3dPresenter *p)
     }
 }
 
-/* The D3D11 presenter's gamma pass: each channel indexes its own ramp. */
+/* The output pass: CAS sharpening (d3d_cas.h), then the game's gamma ramp.
+   The HLSL and GLSL constants lay out as RecompOutputPass. */
 constexpr char kGammaMsl[] = R"(#include <metal_stdlib>
 using namespace metal;
-struct GammaRamp { float4 ramp[256]; };
+struct OutputPass { uint4 ramp[64]; float4 pass; };
 struct GammaOut { float4 position [[position]]; };
 vertex GammaOut gamma_vs(uint id [[vertex_id]]) {
     float2 p = float2(float((id << 1u) & 2u), float(id & 2u));
@@ -2352,11 +2355,37 @@ vertex GammaOut gamma_vs(uint id [[vertex_id]]) {
     out.position = float4(p * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
     return out;
 }
+float3 casLoad(texture2d<float> pixels, int2 p, int2 offset, int2 last) {
+    return pixels.read(uint2(clamp(p + offset, int2(0), last))).rgb;
+}
+float rampValue(uint4 value, uint component, uint shift) {
+    return float((value[component] >> shift) & 255u) / 255.0;
+}
 fragment float4 gamma_ps(GammaOut in [[stage_in]], texture2d<float> pixels [[texture(0)]],
-                         sampler pixel_sampler [[sampler(0)]], constant GammaRamp &g [[buffer(0)]]) {
-    float4 c = pixels.read(uint2(in.position.xy));
-    uint3 i = uint3(saturate(c.rgb) * 255.0 + 0.5);
-    return float4(g.ramp[i.r].r, g.ramp[i.g].g, g.ramp[i.b].b, c.a);
+                         sampler pixel_sampler [[sampler(0)]], constant OutputPass &op [[buffer(0)]]) {
+    int2 p = int2(in.position.xy);
+    float4 c = pixels.read(uint2(p));
+    if (op.pass.x != 0.0) {
+        int2 last = int2(op.pass.zw);
+        float3 a = casLoad(pixels, p, int2(-1, -1), last), b = casLoad(pixels, p, int2(0, -1), last);
+        float3 cc = casLoad(pixels, p, int2(1, -1), last), d = casLoad(pixels, p, int2(-1, 0), last);
+        float3 f = casLoad(pixels, p, int2(1, 0), last), g = casLoad(pixels, p, int2(-1, 1), last);
+        float3 hh = casLoad(pixels, p, int2(0, 1), last), i = casLoad(pixels, p, int2(1, 1), last);
+        float3 mn = min(min(min(d, c.rgb), min(f, b)), hh);
+        float3 mx = max(max(max(d, c.rgb), max(f, b)), hh);
+        mn += min(min(min(mn, a), min(cc, g)), i);
+        mx += max(max(max(mx, a), max(cc, g)), i);
+        float3 amp = sqrt(saturate(min(mn, 2.0 - mx) / max(mx, 1.0e-5)));
+        float3 weight = amp * op.pass.x;
+        c.rgb = saturate(((b + d + f + hh) * weight + c.rgb) / (1.0 + 4.0 * weight));
+    }
+    if (op.pass.y != 0.0) {
+        uint3 index = uint3(saturate(c.rgb) * 255.0 + 0.5);
+        c.rgb = float3(rampValue(op.ramp[index.r >> 2], index.r & 3u, 0u),
+            rampValue(op.ramp[index.g >> 2], index.g & 3u, 8u),
+            rampValue(op.ramp[index.b >> 2], index.b & 3u, 16u));
+    }
+    return c;
 }
 )";
 
@@ -2369,12 +2398,38 @@ void main() {
 
 constexpr char kGammaGlslFragment[] = R"(#version 450
 layout(set = 2, binding = 0) uniform sampler2D pixels;
-layout(set = 3, binding = 0, std140) uniform GammaRamp { vec4 ramp[256]; } g;
+layout(set = 3, binding = 0, std140) uniform OutputPass { uvec4 ramp[64]; vec4 pass; } op;
 layout(location = 0) out vec4 out_color;
+vec3 casLoad(ivec2 p, ivec2 offset, ivec2 last) {
+    return texelFetch(pixels, clamp(p + offset, ivec2(0), last), 0).rgb;
+}
+float rampValue(uvec4 value, uint component, uint shift) {
+    return float((value[component] >> shift) & 255u) / 255.0;
+}
 void main() {
-    vec4 c = texelFetch(pixels, ivec2(gl_FragCoord.xy), 0);
-    uvec3 i = uvec3(clamp(c.rgb, 0.0, 1.0) * 255.0 + 0.5);
-    out_color = vec4(g.ramp[i.r].r, g.ramp[i.g].g, g.ramp[i.b].b, c.a);
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec4 c = texelFetch(pixels, p, 0);
+    if (op.pass.x != 0.0) {
+        ivec2 last = ivec2(op.pass.zw);
+        vec3 a = casLoad(p, ivec2(-1, -1), last), b = casLoad(p, ivec2(0, -1), last);
+        vec3 cc = casLoad(p, ivec2(1, -1), last), d = casLoad(p, ivec2(-1, 0), last);
+        vec3 f = casLoad(p, ivec2(1, 0), last), g = casLoad(p, ivec2(-1, 1), last);
+        vec3 hh = casLoad(p, ivec2(0, 1), last), i = casLoad(p, ivec2(1, 1), last);
+        vec3 mn = min(min(min(d, c.rgb), min(f, b)), hh);
+        vec3 mx = max(max(max(d, c.rgb), max(f, b)), hh);
+        mn += min(min(min(mn, a), min(cc, g)), i);
+        mx += max(max(max(mx, a), max(cc, g)), i);
+        vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1.0e-5)), 0.0, 1.0));
+        vec3 weight = amp * op.pass.x;
+        c.rgb = clamp(((b + d + f + hh) * weight + c.rgb) / (1.0 + 4.0 * weight), 0.0, 1.0);
+    }
+    if (op.pass.y != 0.0) {
+        uvec3 index = uvec3(clamp(c.rgb, 0.0, 1.0) * 255.0 + 0.5);
+        c.rgb = vec3(rampValue(op.ramp[index.r >> 2], index.r & 3u, 0u),
+            rampValue(op.ramp[index.g >> 2], index.g & 3u, 8u),
+            rampValue(op.ramp[index.b >> 2], index.b & 3u, 16u));
+    }
+    out_color = c;
 }
 )";
 
@@ -3030,9 +3085,10 @@ RecompD3dPresenterError submitShape(RecompD3dPresenter *p, const RecompD3dPresen
     p->backbuffer_copy = created.copy;
     p->frontbuffer_copy = created.front;
     p->copy_mips = created.copy_levels > 1u;
-    // PRESENT draws into gamma_target whenever a ramp is on; only GAMMA would rebuild it.
-    if (p->gamma_enabled && !ensureGammaPass(p)) {
-        p->gamma_enabled = false;  // PRESENT branches on it alone; show the picture without the ramp
+    // PRESENT draws into gamma_target whenever a ramp or sharpening is on; only GAMMA would rebuild it.
+    if ((p->gamma_enabled || p->sharpen > 0.0f) && !ensureGammaPass(p)) {
+        p->gamma_enabled = false;
+        p->sharpen = 0.0f;  // show the picture without the pass
         return RECOMP_D3D_PRESENTER_HOST_FAILURE;
     }
     std::fprintf(stderr, "[presenter] shape %s resolution=%ux%u\n",
@@ -3335,6 +3391,7 @@ RecompD3dPresenterError recomp_d3d_presenter_create(
 
     p->config = *config;
     p->scale = scale;
+    p->sharpen = recomp_cas_env_sharpness();
     p->widescreen = widescreen;
     p->aspect_w = aspect_w;
     p->aspect_h = aspect_h;
@@ -3482,7 +3539,9 @@ RecompD3dPresenterError recomp_d3d_presenter_submit(
 
         SDL_GPUCommandBuffer *cmdbuf = getCommandBuffer(presenter);
         SDL_GPUTexture *shown = presenter->backbuffer_resolve;
-        if (presenter->gamma_enabled) {
+        // The same pass sharpens with CAS, with or without a ramp.
+        if (presenter->sharpen > 0.0f && !ensureGammaPass(presenter)) presenter->sharpen = 0.0f;
+        if (presenter->gamma_enabled || presenter->sharpen > 0.0f) {
             SDL_GPUColorTargetInfo gamma_target{};
             gamma_target.texture = presenter->gamma_target;
             gamma_target.load_op = SDL_GPU_LOADOP_DONT_CARE;
@@ -3491,7 +3550,9 @@ RecompD3dPresenterError recomp_d3d_presenter_submit(
                 SDL_BindGPUGraphicsPipeline(pass, presenter->gamma_pipeline);
                 const SDL_GPUTextureSamplerBinding pixels{presenter->backbuffer_resolve, presenter->point_sampler};
                 SDL_BindGPUFragmentSamplers(pass, 0, &pixels, 1);
-                SDL_PushGPUFragmentUniformData(cmdbuf, 0, presenter->gamma_ramp, sizeof presenter->gamma_ramp);
+                const RecompOutputPass constants = recomp_output_pass(presenter->gamma_ramp,
+                    presenter->gamma_enabled, presenter->sharpen, mainWidth(presenter), mainHeight(presenter));
+                SDL_PushGPUFragmentUniformData(cmdbuf, 0, &constants, sizeof constants);
                 SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
                 SDL_EndGPURenderPass(pass);
                 shown = presenter->gamma_target;

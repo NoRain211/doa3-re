@@ -17,6 +17,11 @@ derives from FreeBSD msun (fdlibm, Sun Microsystems) and from Arm's optimized
 routines log2 (MIT License, Copyright (c) 2018 Arm Limited). The notices are kept
 at the top of that file.
 
+Both presenters sharpen with a port of the CasFilter of AMD FidelityFX CAS
+(GPUOpen-Effects/FidelityFX-CAS, revision
+9fabcc9a2c45f958aff55ddfda337e74ef894b7f) in recomp-runtime/d3d_cas.h, under
+its MIT license, whose text is in recomp-runtime/licenses/FidelityFX-CAS.txt.
+
 The runner links miniupnpc 2.3.3 (miniupnp/miniupnp, tag miniupnpc_2_3_3),
 Copyright (c) 2005-2025 Thomas Bernard, under the BSD 3-Clause license. The
 build fetches it; its LICENSE remains in the fetched source.

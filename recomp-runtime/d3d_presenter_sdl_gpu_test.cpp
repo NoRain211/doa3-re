@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "d3d_presenter.h"
 #include "d3d_draw_model.h"
+#include "screenshot.h"
 
 #include <SDL3/SDL.h>
 
@@ -849,6 +850,87 @@ static bool testGamma()
     return passed;
 }
 
+/* CAS in the gamma pass gives a gray step a darker and a lighter rim and
+   leaves flat gray alone. With ramp, an inverting gamma ramp applies after
+   it. */
+static bool testSharpen(bool ramp)
+{
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("recomp_cas_" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::error_code ignored;
+    std::filesystem::create_directories(folder, ignored);
+    setenv("RECOMP_SCREENSHOT_DIR", folder.c_str(), 1);
+    setenv("RECOMP_D3D_SHARPEN", "1", 1);
+    RecompD3dPresenter *presenter = nullptr;
+    bool passed = expect("create sharpen", recomp_d3d_presenter_create(&kTestConfig, &presenter));
+    if (passed && ramp) {
+        RecompD3dPresenterCommand gamma{};
+        gamma.type = RECOMP_D3D_PRESENTER_COMMAND_GAMMA;
+        for (auto &channel : gamma.data.gamma) {
+            for (unsigned i = 0u; i < 256u; ++i) channel[i] = static_cast<uint8_t>(255u - i);
+        }
+        passed &= expect("sharpen gamma", recomp_d3d_presenter_submit(presenter, &gamma));
+    }
+    auto clear = clearCommand();
+    clear.data.clear.color = 0xff404040u;
+    passed &= expect("sharpen clear", recomp_d3d_presenter_submit(presenter, &clear));
+    struct Vertex { float x, y, z, rhw; uint32_t color; };
+    const Vertex quad[] = {{160, 0, 0.5f, 1, 0xffc0c0c0u}, {320, 0, 0.5f, 1, 0xffc0c0c0u},
+        {160, 240, 0.5f, 1, 0xffc0c0c0u}, {320, 240, 0.5f, 1, 0xffc0c0c0u}};
+    const uint16_t indices[] = {0, 1, 2, 3};
+    RecompD3dPresenterCommand command{};
+    command.type = RECOMP_D3D_PRESENTER_COMMAND_DRAW;
+    auto &draw = command.data.draw;
+    draw.fvf = 0x44u;
+    draw.vertex_stride = sizeof(Vertex);
+    draw.vertex_count = draw.index_count = 4u;
+    draw.triangle_count = 2u;
+    draw.primitive_type = RECOMP_D3D_PT_TRIANGLESTRIP;
+    draw.vertex_bytes = quad;
+    draw.index_bytes = indices;
+    draw.blend.color_write_mask = 15u;
+    passed &= expect("sharpen step", recomp_d3d_presenter_submit(presenter, &command));
+    recomp_screenshot_request();
+    RecompD3dPresenterCommand present{};
+    present.type = RECOMP_D3D_PRESENTER_COMMAND_PRESENT;
+    present.data.present = {5u, 1u};
+    passed &= expect("sharpen present", recomp_d3d_presenter_submit(presenter, &present));
+    passed &= expect("destroy sharpen", recomp_d3d_presenter_destroy(&presenter));
+    unsetenv("RECOMP_SCREENSHOT_DIR");
+    unsetenv("RECOMP_D3D_SHARPEN");
+
+    unsigned dark = 0u, dark_rim = 0u, light_rim = 0u, light = 0u;
+    std::filesystem::path shot;
+    for (const auto &entry : std::filesystem::directory_iterator(folder, ignored)) {
+        if (entry.path().extension() == ".png") shot = entry.path();
+    }
+    bool read = !shot.empty();
+    SDL_Surface *loaded = read ? SDL_LoadPNG(shot.string().c_str()) : nullptr;
+    SDL_Surface *bgra = loaded != nullptr
+        ? SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_BGRA32) : nullptr;
+    if (loaded != nullptr) SDL_DestroySurface(loaded);
+    read = read && bgra != nullptr && bgra->w == 320 && bgra->h == 240;
+    if (read) {
+        const auto *row = static_cast<const uint8_t *>(bgra->pixels) + 120u * bgra->pitch;
+        dark = row[80u * 4u];
+        dark_rim = row[159u * 4u];
+        light_rim = row[160u * 4u];
+        light = row[240u * 4u];
+    }
+    if (bgra != nullptr) SDL_DestroySurface(bgra);
+    std::filesystem::remove_all(folder, ignored);
+    passed = passed && read;
+    const auto within1 = [](unsigned value, unsigned want) { return value + 1u >= want && value <= want + 1u; };
+    // An inverting ramp swaps which side is dark; the rims still overshoot outwards.
+    const unsigned low = ramp ? 191u : 64u, high = ramp ? 63u : 192u;
+    passed &= within1(dark, low) && within1(light, high);
+    if (ramp) passed &= dark_rim > low + 8u && light_rim + 8u < high;
+    else passed &= dark_rim + 8u < low && light_rim > high + 8u;
+    std::fprintf(passed ? stdout : stderr, "%s sharpen ramp=%d step %u|%u -> %u|%u\n",
+        passed ? "PASS" : "FAIL", ramp, dark, light, dark_rim, light_rim);
+    return passed;
+}
+
 // A shape change rebuilds the main textures and, with a ramp on, the gamma
 // pass that PRESENT draws into; a shape of the same main size rebuilds nothing.
 static RecompD3dPresenterError submitShape(RecompD3dPresenter *presenter,
@@ -1067,7 +1149,8 @@ int main()
 
     if (!testCreateAndTicks() || !testDraw() || !testTextureBurst() || !testReflectionTexgen() || !testWater() ||
         !testWaterScene("0") || !testWaterScene("4") || !testFog() || !testMsaa() || !testClose() ||
-        !testReleaseTargets() || !testReplaceQueuedTexture() || !testGamma() || !testShapeChange("2") ||
+        !testReleaseTargets() || !testReplaceQueuedTexture() || !testGamma() ||
+        !testSharpen(false) || !testSharpen(true) || !testShapeChange("2") ||
         !testShapeChange("1") || !testPresentDownscale() ||
         !testBudgetDeclinesDraw() || !testSampleActiveTargetDeclines()) {
         std::fprintf(stderr, "SDL_GPU presenter tests failed!\n");

@@ -240,7 +240,8 @@ bound to one of those does both.
 `RECOMP_D3D_SCALE` (1-8, render height multiplier; 3 renders 1920x1440
 natively), `RECOMP_D3D_MSAA` (sample count, for example 4) and
 `RECOMP_D3D_SMAA=1` (built from the `third_party/smaa` submodule; Direct3D 11
-only) work as in doaxbv-re.
+only) work as in doaxbv-re. `RECOMP_D3D_SHARPEN=0.3` (AMD FidelityFX CAS
+sharpening, 0 to 1, after anti-aliasing) works as in doa2u-re.
 
 F11 or Alt+Enter switches between a window and borderless fullscreen.
 
