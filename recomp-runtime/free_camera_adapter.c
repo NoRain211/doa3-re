@@ -33,13 +33,12 @@
    projection matrices at +0x150 and +0x190 that the frame's draws use,
    rolled by +0xDC. program_forwards.c (program_forwards_jp.c) wraps that build (the lifter keeps its body
    as sub_0002A540_gen); the wrapper puts the free camera's eye, target and
-   field of view in both places for that build and leaves them there, so the
-   game also culls for the free camera (as in DOAXBV, where putting its own
-   back made parts at the screen's edges vanish). It levels the working
-   copy's roll too: the game keeps animating +0x34 (intro shots roll up to
-   about 50 degrees, fights sway it slightly), and the free camera has no
-   roll of its own. When the camera is put away
-   the game's camera logic takes the object over again.
+   field of view in both places and its roll in the working copy alone for
+   that build, and leaves them there, so the game also culls for the free
+   camera (as in DOAXBV, where putting its own back made parts at the
+   screen's edges vanish). The roll stays out of +0x34, which is the game's,
+   so its camera is not left tilted when the camera is put away; the game's
+   camera logic takes the object over again.
 
    The free camera flies the first object built after it is taken up (in a
    fight, the first: 0x003C29C0), again whenever the one it flies stops being
@@ -49,8 +48,9 @@
    While it flies, the pad and keyboard are its own and the game sees a still
    pad: left stick or WASD move, right stick, the arrow keys or a right-mouse
    drag look, the triggers or Q / E go down / up, A or Shift is fast, B or
-   Ctrl slow, Z / X zoom (keys only, as in DOAXBV). Y or R returns to the
-   view it started from, and the d-pad's left or \ turns it to the next
+   Ctrl slow, Z / X zoom (the d-pad's up and down stay on the swimsuit here),
+   and [ / ] or the left shoulder with the right stick roll. Y or R returns
+   to the view it started from, and the d-pad's left or \ turns it to the next
    fighter and chooses her. The d-pad's up and down, or = and -, move the
    chosen fighter's swimsuit (hold to scroll; it is worn when let go). The
    left stick's click opens the swimsuit menu as it does without the camera
@@ -62,9 +62,10 @@
    a combo could catch it.
 
    P, or START while flying, freezes the scene (scene_freeze_adapter.c);
-   H or the left shoulder hides the game's 2D overlay and this panel, and .
-   or the right shoulder moves a frozen scene on one frame (held, it keeps
-   stepping). Putting the camera away thaws the scene. The game polls the
+   H or the left shoulder hides the game's 2D overlay and this panel, the
+   shoulder when let go if it did not roll, and . or the right shoulder moves
+   a frozen scene on one frame (held, it keeps stepping). Putting the camera
+   away thaws the scene. The game polls the
    controller from a task the freeze skips, so while frozen the freeze calls
    back once a frame and the controls are sampled here. */
 enum {
@@ -87,6 +88,8 @@ enum {
     XBOX_RIGHT_THUMB = 0x0080u,
     ANALOG_PRESSED = 0x20u,
     STEP_REPEAT_AFTER_MS = 500u,
+    /* The panel's field of view slider, in cells. */
+    FOV_BAR_CELLS = 16,
     FIGHTERS = 4u,
     /* The task that updates and builds the cameras; it draws nothing. */
     CAMERA_TASK_FUNCTION = DOA3(0x0002D060u, 0x000235B0u, 0x00023540u),
@@ -114,6 +117,7 @@ static struct {
     bool online;              /* this boot plays an online session, a synctest or a replay */
     bool active, started;
     bool toggle_held, freeze_held, overlay_held, cycle_held, reset_held, aim_held, step_held, shot_held;
+    bool shoulder_held, shoulder_rolled; /* the left shoulder's hold, and its right stick use */
     bool r3_held;             /* the right stick's click, last sample */
     /* The fighter whose swimsuit the d-pad moves (0-3; her team is & 1). */
     unsigned chosen;
@@ -233,18 +237,37 @@ static void hint_panel(void)
     recomp_overlay_clear(&text);
     if (state.active && !recomp_scene_freeze_overlay_hidden()) {
         recomp_overlay_set_title(&text, "Free camera");
-        if (state.started)
+        if (state.started) {
             recomp_overlay_add_line(&text, "Camera %u%s", (state.object - CAMERA_FIRST) / CAMERA_STRIDE + 1u,
                 recomp_scene_freeze_active() ? "   Frozen" : "   Running");
+            /* The lens between the shared model's limits. A log scale gives
+               the narrow lenses a fight uses as much room as the wide ones. */
+            const float fov = state.camera.fov;
+            int cell = 0, fov_degrees = 0, roll_degrees = 0;
+            if (isfinite(fov)) {
+                if (fov > RECOMP_FREE_CAMERA_FOV_MIN)
+                    cell = (int)lroundf(logf(fov / RECOMP_FREE_CAMERA_FOV_MIN) /
+                        logf(RECOMP_FREE_CAMERA_FOV_MAX / RECOMP_FREE_CAMERA_FOV_MIN) * (FOV_BAR_CELLS - 1));
+                fov_degrees = (int)lroundf(fov * 57.29578f);
+                roll_degrees = (int)lroundf(state.camera.roll * 57.29578f);
+            }
+            if (cell < 0) cell = 0;
+            if (cell >= FOV_BAR_CELLS) cell = FOV_BAR_CELLS - 1;
+            char bar[FOV_BAR_CELLS + 1];
+            for (int i = 0; i < FOV_BAR_CELLS; ++i) bar[i] = i < cell ? '=' : i == cell ? '|' : '-';
+            bar[FOV_BAR_CELLS] = '\0';
+            recomp_overlay_add_line(&text, "FOV %3d deg  [%s]", fov_degrees, bar);
+            recomp_overlay_add_line(&text, "Roll %3d deg", roll_degrees);
+        }
         char suit[RECOMP_OVERLAY_LINE_SIZE];
         if (recomp_costume_inject_describe(state.chosen & 1u, suit, sizeof suit))
             recomp_overlay_add_line(&text, "%s", suit);
         recomp_overlay_set_hint(&text, state.controller_hints > 0
             ? "Sticks fly  LT/RT down/up  A fast  B slow  L3 suits\n"
-              "X camera  Y reset  D-pad left fighter  D-pad up/down suit\n"
-              "Start freeze  RB step  LB hide  D-pad right screenshot  R3 off"
-            : "WASD fly  Q/E down/up  arrows or right-drag look  Z/X zoom\n"
-              "Shift fast  Ctrl slow  C camera  R reset  \\ fighter  -/= suit\n"
+              "X camera  Y reset  D-pad left fighter  D-pad up/down suit  LB+RS roll\n"
+              "Start freeze  RB step  LB hides  D-pad right screenshot  R3 off"
+            : "WASD fly  Q/E down/up  arrows or right-drag look  Z/X FOV\n"
+              "Shift fast  Ctrl slow  C camera  R reset  [/] roll  \\ fighter  -/= suit\n"
               "P freeze  . step  H hide  F12 screenshot  F1 off");
     }
     recomp_overlay_publish(RECOMP_OVERLAY_FREE_CAMERA, &text);
@@ -317,9 +340,22 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     state.freeze_held = freeze;
     const bool paused = recomp_scene_freeze_active();
 
-    const bool overlay = (state.active || paused) && (KEY(H) || (state.active && pressed(g, RECOMP_INPUT_ANALOG_WHITE)));
-    if (overlay && !state.overlay_held) recomp_scene_freeze_set_overlay_hidden(!recomp_scene_freeze_overlay_hidden());
-    state.overlay_held = overlay;
+    /* H hides on press anywhere. The left shoulder rolls with the right stick
+       while it is held, and hides on release only when the stick did not
+       roll during that hold. */
+    const bool hide_key = (state.active || paused) && KEY(H);
+    if (hide_key && !state.overlay_held) recomp_scene_freeze_set_overlay_hidden(!recomp_scene_freeze_overlay_hidden());
+    state.overlay_held = hide_key;
+    const float roll_stick = state.active ? stick(g->thumb_rx) : 0.0f;
+    const bool shoulder = state.active && pressed(g, RECOMP_INPUT_ANALOG_WHITE);
+    if (shoulder) {
+        if (roll_stick != 0.0f || stick(g->thumb_ry) != 0.0f) state.shoulder_rolled = true;
+    } else {
+        if (state.shoulder_held && !state.shoulder_rolled && state.active)
+            recomp_scene_freeze_set_overlay_hidden(!recomp_scene_freeze_overlay_hidden());
+        state.shoulder_rolled = false;
+    }
+    state.shoulder_held = shoulder;
 
     /* A step press moves one frame; held, it steps every frame after a while. */
     const bool step = (state.active || paused) && (KEY(PERIOD) || (state.active && pressed(g, RECOMP_INPUT_ANALOG_BLACK)));
@@ -374,7 +410,10 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     memset(&c, 0, sizeof c);
     c.move[0] = stick(g->thumb_lx);
     c.move[2] = stick(g->thumb_ly);
-    c.look[0] = stick(g->thumb_rx);
+    /* The left shoulder turns the right stick's X from looking into rolling;
+       its Y still pitches. */
+    if (shoulder) c.roll = roll_stick;
+    else c.look[0] = roll_stick;
     c.look[1] = stick(g->thumb_ry);
     c.move[1] = (g->analog_buttons[RECOMP_INPUT_ANALOG_RTRIG] - g->analog_buttons[RECOMP_INPUT_ANALOG_LTRIG]) / 255.0f;
     c.fast = pressed(g, RECOMP_INPUT_ANALOG_A);
@@ -391,6 +430,8 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     if (KEY(DOWN)) c.look[1] -= 1.0f;
     if (KEY(Z)) c.zoom += 1.0f;
     if (KEY(X)) c.zoom -= 1.0f;
+    if (KEY(RIGHT_BRACKET)) c.roll += 1.0f;
+    if (KEY(LEFT_BRACKET)) c.roll -= 1.0f;
     c.fast |= KEY(SHIFT);
     c.slow |= KEY(CONTROL);
 #undef KEY
@@ -424,8 +465,7 @@ static void store(uint32_t object, const float eye[3], const float target[3], fl
     recomp_guest_store(object + BUILD_EYE, eye, 12);
     recomp_guest_store(object + BUILD_TARGET, target, 12);
     recomp_guest_store(object + BUILD_FOV, &fov, 4);
-    const float level = 0.0f;
-    recomp_guest_store(object + BUILD_ROLL, &level, 4);
+    recomp_guest_store(object + BUILD_ROLL, &state.camera.roll, 4);
 }
 
 static bool begin_from(uint32_t object)

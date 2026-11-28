@@ -24,22 +24,27 @@ running until you freeze it.
 | Move | **W A S D** | Left stick |
 | Down / up | **Q** / **E** | Left / right trigger |
 | Look | Arrow keys, or drag with the right mouse button | Right stick |
-| Zoom in / out | **Z** / **X** | (move closer with the left stick) |
+| Field of view (zoom in / out) | **Z** / **X** | (move closer with the left stick) |
+| Roll | **[** / **]** | Hold the left shoulder, right stick left / right |
 | Faster / slower | **Shift** / **Ctrl** (held) | **A** / **B** (held) |
 | Next camera the game built | **C** | **X** |
 | Back to the view it started from | **R** | **Y** |
 | Freeze / resume the game (P works anywhere, camera on or off) | **P** | **Start** (while flying) |
-| Clean view: hide the panel and the game's 2D overlay | **H** | Left shoulder |
+| Clean view: hide the panel and the game's 2D overlay | **H** | Left shoulder (hides when let go, if the stick did not roll) |
 | Advance one frame while frozen; hold to keep stepping | **.** (period) | Right shoulder |
 | Turn to the next fighter and choose her | **\\** (backslash) | D-pad left |
 | Previous / next swimsuit on the chosen fighter; hold to scroll, worn when let go | **-** / **=** | D-pad down / up |
 | Screenshot of the game's frame, without the panel | **F12** (works with the camera off too) | D-pad right (while flying) |
 
+Roll and the panel's field of view slider are new; neither has been tried in
+a run.
+
 While the camera flies, a panel at the top left names the camera, whether the
-game is frozen and, with [DOAXBV swimsuits](doaxbv-swimsuits.md) on, the
-chosen fighter's swimsuit; a line along the bottom lists the controls: the
-keyboard's after a key was last used, the controller's after a controller was
-(and from the start on a Steam Deck). The camera starts where the game's
+game is frozen, shows the field of view as a slider and the roll in degrees
+and, with [DOAXBV swimsuits](doaxbv-swimsuits.md) on, the chosen fighter's
+swimsuit; a line along the bottom lists the controls: the keyboard's after a
+key was last used, the controller's after a controller was (and from the start
+on a Steam Deck). The camera starts where the game's
 camera was. Its speed scales with how far the game's camera stood from what
 it looked at, and it steps by the time since its last step, so it flies at
 the same speed at any frame rate. Giving the camera back resumes a frozen
@@ -76,10 +81,12 @@ of view (+0x30) and roll (+0x34), both in radians, and keeps a working copy
 of them at +0xA8, +0xB8, +0xD8 and +0xDC. 0x0002A540 builds the view and
 projection matrices (+0x150, +0x190) that the frame's draws use from that
 copy, rolled by +0xDC. It takes the object in ESI. The free camera writes
-its eye, target and field of view in both places and a level roll in the
-working copy: the game keeps animating the roll while the camera flies
-(intro shots roll up to about 50 degrees, fights sway it slightly), which
-would otherwise tilt the view.
+its eye, target and field of view in both places and its roll in the working
+copy alone: the build rolls by +0xDC, while the game keeps animating the roll
+at +0x34 (intro shots roll up to about 50 degrees, fights sway it slightly),
+and a roll left there would keep the game's camera tilted after the free
+camera is given back. The direction a positive roll tips the picture was not
+checked in a run.
 
 | | USA 3.0 | Japan 3.1 |
 |---|---|---|
@@ -97,8 +104,9 @@ registers and addresses, called from the same places.
 that build. Its line `extern void sub_0002A540_gen(void);` tells the lifter
 (`--exclude-manual`) to emit the generated body as `sub_0002A540_gen` and
 send every call to `sub_0002A540`, which the file defines: the wrapper puts
-the free camera's eye, target and field of view in both places, then runs
-the game's build (`recomp-runtime/free_camera_adapter.c`). The game then
+the free camera's eye, target and field of view in both places and its roll
+in the working copy alone, then runs the game's build
+(`recomp-runtime/free_camera_adapter.c`). The game then
 builds its matrices, and culls, for the free camera, so nothing at the edges
 of the new view goes missing. The values stay in the object, since the game
 culls against the eye and target it finds there; when the camera is given
@@ -145,8 +153,10 @@ screen space is left out too; H shows it again.
 
 The input host (`input_host_win32.c`) reads the keys the camera uses for
 itself: on Windows with `GetAsyncKeyState` while the game window has the
-keyboard, elsewhere from SDL's keyboard state. A right-mouse drag turns the
-camera by the pixels moved. On Windows it honors swapped mouse buttons (the
+keyboard, elsewhere from SDL's keyboard state. The keyboard names in this
+file are the US layout's: **`**, **\\**, **[** and **]** are the keys at
+those positions. A right-mouse drag turns the camera by the pixels moved. On
+Windows it honors swapped mouse buttons (the
 logical right button) and starts only over the game's window.
 
 For the game, the input host presses controller buttons for some keys: by
