@@ -338,6 +338,21 @@ class BuildRecordTests(unittest.TestCase):
             record = json.loads((root / "private" / "build.json").read_text(encoding="utf-8"))
             self.assertEqual([each["version"] for each in record["installed"]], ["USA 3.0", "Japan 3.1"])
 
+    def test_the_release_zip_records_its_version_with_the_install(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(build_game, "ROOT", Path(folder)):
+            root = Path(folder)
+            (root / "private").mkdir()
+            (root / "VERSION").write_text("0.8.2\n", encoding="utf-8")
+            record_install("USA 3.0", "play-disc", "default.xbe", runner_dir({"suffix": ""}))
+            record = json.loads((root / "private" / "build.json").read_text(encoding="utf-8"))
+            self.assertEqual((record["release"], record["installed"][0]["release"]), ("0.8.2", "0.8.2"))
+            # A source checkout has no VERSION, so it records none and rebuilds by hand.
+            (root / "VERSION").unlink()
+            record_install("USA 3.0", "play-disc", "default.xbe", runner_dir({"suffix": ""}))
+            record = json.loads((root / "private" / "build.json").read_text(encoding="utf-8"))
+            self.assertNotIn("release", record)
+            self.assertNotIn("release", record["installed"][0])
+
     def test_old_record_becomes_the_first_install(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(build_game, "ROOT", Path(folder)):
             root = Path(folder)

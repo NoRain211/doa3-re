@@ -188,11 +188,19 @@ def installed_versions(record):
              "xbe": record.get("xbe", "default.xbe"), "build_dir": "build/recomp-program"}]
 
 
+def installed_release(root=ROOT):
+    """The release ZIP's VERSION, or None in a source checkout."""
+    version = root / "VERSION"
+    return version.read_text(encoding="utf-8").strip() if version.is_file() else None
+
+
 def record_install(version, play, xbe, build_dir):
     """Add this build to private/build.json's installed list, keeping every other
     version, so the launchers can offer all of them. The top-level keys stay the
     ones the last build wrote. An entry whose runner folder this build replaced
-    goes: a record older than the list kept Japan 3.1 in USA's build/recomp-program."""
+    goes: a record older than the list kept Japan 3.1 in USA's build/recomp-program.
+    The release ZIP's VERSION is recorded too, so a later start can tell when an
+    update has made the runner older than the sources."""
     path = ROOT / "private" / "build.json"
     try:
         previous = json.loads(path.read_text(encoding="utf-8"))
@@ -200,13 +208,15 @@ def record_install(version, play, xbe, build_dir):
         previous = {}
     installed = (installed_versions(previous) if isinstance(previous, dict)
                  and (previous.get("version") or previous.get("installed")) else [])
+    release = installed_release(ROOT)
     entry = {"version": version, "play_disc": play, "xbe": xbe,
              "build_dir": Path(build_dir).relative_to(ROOT).as_posix()}
-    path.write_text(json.dumps(
-        {"version": version, "play_disc": play, "xbe": xbe,
-         "installed": [each for each in installed if each.get("version") != version
-                       and each.get("build_dir") != entry["build_dir"]] + [entry]},
-        indent=2) + "\n", encoding="utf-8")
+    record = {"version": version, "play_disc": play, "xbe": xbe}
+    if release is not None:  # a source checkout has no release to record
+        entry["release"] = record["release"] = release
+    record["installed"] = [each for each in installed if each.get("version") != version
+                           and each.get("build_dir") != entry["build_dir"]] + [entry]
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
 
 def extracted_disc(imported):
