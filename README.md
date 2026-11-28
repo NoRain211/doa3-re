@@ -195,6 +195,28 @@ skips them.
 To uninstall, delete the folder; free camera screenshots stay in
 `Pictures/DOA3`.
 
+### DOA3++
+
+The port also builds the DOA3++ 1.46a fan mod of the Japan disc. You need the
+mod already applied: its game folder, or an ISO of it. The build does not
+patch a Japan disc, and other DOA3++ versions are refused.
+
+1. Drag the DOA3++ folder, or its `Default.xbe`, onto `Launcher.exe`, or
+   choose it on the launcher's **GAME** page. On macOS and Linux, drop it on
+   `./launcher.sh`, or run `./build_game.sh "<DOA3++ folder>"`. From the
+   command line, give the folder, not the XBE:
+   `python tools/build_game.py "<DOA3++ folder>"`.
+2. Select **Build**. The build makes its own play folder,
+   `private/play-disc-pp`, and puts the mod costumes in its own save folder
+   (`TDATA/54430000`). Files on another drive are copied (about 4.4 GB with
+   movies).
+3. On the **GAME** page, set **Version** to DOA3++ 1.46a and select
+   **START GAME**.
+
+The first boot spends about two minutes filling the game's cache behind the
+opening movie. Online, DOA3++ players meet only other DOA3++ players on the
+same port version. Details are in [DOA3++](docs/doa3-pp.md).
+
 ### Controls
 
 The first connected controller, or the keyboard, drives player 1: arrows are
