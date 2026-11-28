@@ -4,6 +4,7 @@ import argparse
 import gzip
 import hashlib
 import http.client
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -305,6 +306,38 @@ def ask_movies(source):
     return not answer.strip().casefold().startswith("n")
 
 
+def on_steamos():
+    """Whether this host is SteamOS, which has no compiler or pip. Inside
+    build_steamdeck.sh's container os-release names Ubuntu, so this is false there."""
+    try:
+        return "ID=steamos" in Path("/etc/os-release").read_text().splitlines()
+    except OSError:
+        return False
+
+
+def check_tools():
+    """Refuse a build this host cannot run before the long disc import, and
+    install Capstone now when it is missing."""
+    if sys.platform.startswith("linux") and on_steamos():
+        raise ValueError("SteamOS cannot build the game itself. Run ./build_steamdeck.sh with your ISO,"
+                         " or choose BUILD in ./launcher.sh; see docs/building.md")
+    if sys.platform != "win32":
+        if shutil.which("cmake") is None:
+            raise ValueError("Install CMake 3.20 or newer and add it to PATH")
+        if shutil.which("ninja") is None:
+            raise ValueError("Install Ninja and add it to PATH")
+    try:
+        import capstone
+        ready = capstone.__version__ == CAPSTONE
+    except ImportError:
+        ready = False
+    if not ready:
+        if importlib.util.find_spec("pip") is None:
+            raise ValueError(f"{sys.executable} has no pip to install Capstone {CAPSTONE}."
+                             " Run ./build_game.sh, which sets up private/venv, or install pip")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", f"capstone=={CAPSTONE}"])
+
+
 def physical_memory():
     """Installed memory in bytes, or 0 when it cannot be read."""
     try:
@@ -515,6 +548,8 @@ def install_costumes(play, title="54430001"):
 
 def build(source, movies=True, extractor=None, costumes=True):
     windows = sys.platform == "win32"
+    # Check the tools before extracting, so a missing one stops before the long import.
+    check_tools()
     disc = find_disc(source, movies, extractor)
     xbe, version = disc_version(disc)
     play = "play-disc" + version["suffix"]
@@ -524,17 +559,6 @@ def build(source, movies=True, extractor=None, costumes=True):
     if windows:
         os.environ["PATH"] = os.pathsep.join(map(str, windows_tools() + [os.environ["PATH"]]))
         shutil.rmtree(ROOT / "private" / "w64devkit-2.11.0", ignore_errors=True)  # 0.5's toolchain, 720 MB
-    elif shutil.which("cmake") is None:
-        raise ValueError("Install CMake 3.20 or newer and add it to PATH")
-    elif shutil.which("ninja") is None:
-        raise ValueError("Install Ninja and add it to PATH")
-    try:
-        import capstone
-        ready = capstone.__version__ == CAPSTONE
-    except ImportError:
-        ready = False
-    if not ready:
-        subprocess.check_call([sys.executable, "-m", "pip", "install", f"capstone=={CAPSTONE}"])
 
     work = ROOT / "private" / ("program-" + uuid.uuid4().hex[:8])
     work.mkdir(parents=True)

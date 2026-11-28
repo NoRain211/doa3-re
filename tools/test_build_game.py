@@ -506,5 +506,37 @@ class LinuxBuildTests(unittest.TestCase):
             self.assertIsNone(build_game.linux_compilers())
 
 
+class BuildToolTests(unittest.TestCase):
+    """A host missing a build tool refuses before the long disc import."""
+
+    def test_steamos_stops_before_the_import_and_names_the_container_script(self):
+        with patch("build_game.sys.platform", "linux"), patch("build_game.on_steamos", return_value=True), \
+                patch("build_game.find_disc") as find_disc, self.assertRaisesRegex(ValueError, "build_steamdeck.sh"):
+            build_game.build(Path("disc.iso"))
+        find_disc.assert_not_called()
+
+    def test_missing_cmake_stops_before_the_import(self):
+        with patch("build_game.sys.platform", "linux"), patch("build_game.on_steamos", return_value=False), \
+                patch("build_game.shutil.which", return_value=None), \
+                patch("build_game.find_disc") as find_disc, self.assertRaisesRegex(ValueError, "CMake"):
+            build_game.build(Path("disc.iso"))
+        find_disc.assert_not_called()
+
+    def test_pipless_python_stops_before_the_import(self):
+        with patch("build_game.sys.platform", "linux"), patch("build_game.on_steamos", return_value=False), \
+                patch("build_game.shutil.which", return_value="/usr/bin/tool"), \
+                patch.dict("sys.modules", {"capstone": None}), \
+                patch("build_game.importlib.util.find_spec", return_value=None), \
+                patch("build_game.find_disc") as find_disc, self.assertRaisesRegex(ValueError, "has no pip"):
+            build_game.build(Path("disc.iso"))
+        find_disc.assert_not_called()
+
+    def test_windows_uses_the_tools_its_build_downloads(self):
+        capstone = type("capstone", (), {"__version__": build_game.CAPSTONE})
+        with patch("build_game.sys.platform", "win32"), patch("build_game.shutil.which", return_value=None), \
+                patch.dict("sys.modules", {"capstone": capstone}):
+            build_game.check_tools()  # no CMake or Ninja from PATH, and no install attempt
+
+
 if __name__ == "__main__":
     unittest.main()
