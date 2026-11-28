@@ -47,6 +47,11 @@ VERSIONS = {
     "2d1b63b072fdefcd97174afeb28a111ce9443633f3f2a12122a8dea3fca037ab": dict(
         name="Europe 3.2", recipe="doa3-eur", forwards="program_forwards_eur.c", jp=True, eur=True,
         suffix="-eur", program="6580d45e9288f5fe260ac7f1c6144e5986721b9cef242f9f39ef2a6021e8f854", ebp=0),
+    # DOA3++ is a mod of the Japan XBE with the same layout, saving under its own title ID.
+    "efcdec5eb29d13974e9e4251574b41cbab06dde2b5d091dc3a6d9d3d6b58c030": dict(
+        name="DOA3++ 1.46a", recipe="doa3-jp", forwards="program_forwards_jp.c", jp=True, eur=False, pp=True,
+        suffix="-pp", title="54430000",
+        program="b92ce6d327a1538f82be41a26e783cef097a478769c682d020f344d1dd4449b0", ebp=0),
 }
 # A movie cut to its stream and audio header sectors holds no picture, so the
 # game's player ends it at once. A missing movie file stalls the game instead.
@@ -111,8 +116,8 @@ def disc_version(disc):
     xbe = next((p for p in disc.iterdir() if p.name.casefold() == "default.xbe"), None)
     version = VERSIONS.get(sha256(xbe)) if xbe else None
     if version is None:
-        raise ValueError("This build supports Dead or Alive 3 (Xbox) Japan 3.1, USA 3.0 and Europe 3.2 only: "
-                         "default.xbe is not one of them")
+        raise ValueError("This build supports Dead or Alive 3 (Xbox) Japan 3.1, USA 3.0, Europe 3.2 "
+                         "and DOA3++ 1.46a only: default.xbe is not one of them")
     return xbe, version
 
 
@@ -461,12 +466,12 @@ def download_mediafire(page, path):
         shutil.copyfileobj(response, file)
 
 
-def install_costumes(play):
+def install_costumes(play, title="54430001"):
     """Add the mod costume packs to the play folder's title save folder, once:
     a costume the player deletes stays deleted. A pack that fails is skipped,
     and the next build tries it again."""
     storage = ROOT / "private" / play / ".recomp-storage"
-    saves = storage / "partition1" / "TDATA" / "54430001"
+    saves = storage / "partition1" / "TDATA" / title
     record = storage / "costume-packs.txt"
     done = set(record.read_text(encoding="utf-8").splitlines()) if record.is_file() else set()
     staging = ROOT / "private" / "costume-packs.tmp"
@@ -581,7 +586,8 @@ def build(source, movies=True, extractor=None, costumes=True):
                 f"-DRECOMP_PROGRAM_MANIFEST_SHA256={manifest}",
                 f"-DRECOMP_PROGRAM_EBP_EXPECTED={ebp}",
                 f"-DRECOMP_DOA3_JP={'ON' if version['jp'] else 'OFF'}",
-                f"-DRECOMP_DOA3_EUR={'ON' if version['eur'] else 'OFF'}"], work / "configure.log")
+                f"-DRECOMP_DOA3_EUR={'ON' if version['eur'] else 'OFF'}",
+                f"-DRECOMP_DOA3_PP={'ON' if version.get('pp') else 'OFF'}"], work / "configure.log")
     # Linux builds the settings launcher beside the runner; SteamOS has no compiler.
     # Windows also builds the Vulkan runner, which the launcher's Renderer setting picks.
     targets = ["recomp_program_runner"] + (["recomp_launcher"] if sys.platform.startswith("linux") else [])
@@ -600,7 +606,7 @@ def build(source, movies=True, extractor=None, costumes=True):
             shutil.rmtree(old, ignore_errors=True)
     if costumes and not version["eur"]:  # Europe saves under another title ID
         try:
-            install_costumes(play)
+            install_costumes(play, version.get("title", "54430001"))
         except OSError as error:  # the game is built; the costumes are extras
             print(f"Mod costumes not installed: {error}", flush=True)
 
