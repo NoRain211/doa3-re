@@ -20,8 +20,8 @@ bindings. The user supplies the modded disc folder (or an ISO of it).
   and the mod costume packs go to `TDATA/54430000`.
 - The mod does not update the section digests. A build with
   `-DRECOMP_DOA3_PP=ON` defines `RECOMP_DOA3_PP_BINDINGS`, and that build's
-  runner skips the digest check. The build pins `default.xbe` by SHA-256
-  instead.
+  runner checks the whole `default.xbe` against the v1.46a SHA-256 instead
+  of the section digests. It refuses any other XBE, including Japan 3.1.
 
 ## Build
 
