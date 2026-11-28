@@ -519,6 +519,15 @@ bool mapXbe(
         error = "XBE image or headers leave guest RAM";
         return false;
     }
+#ifdef RECOMP_DOA3_PP_BINDINGS
+    // DOA3++ patches .text, .rdata and .data but keeps the retail section
+    // digests, so the whole file must be the v1.46a XBE this program was
+    // lifted from (tools/build_game.py VERSIONS).
+    if (metadata.fileSha256 != "efcdec5eb29d13974e9e4251574b41cbab06dde2b5d091dc3a6d9d3d6b58c030") {
+        error = "default.xbe is not DOA3++ 1.46a; build again from that disc";
+        return false;
+    }
+#endif
 
     std::memcpy(
         memory.data() + metadata.header.baseAddress,
@@ -536,10 +545,13 @@ bool mapXbe(
             error = "XBE section leaves its source or guest-RAM range";
             return false;
         }
+        // DOA3++'s stale digests: the file hash above stands in for them.
+#ifndef RECOMP_DOA3_PP_BINDINGS
         if (!section.digestMatches) {
             error = "XBE section digest mismatch: " + section.name;
             return false;
         }
+#endif
 
         std::memset(
             memory.data() + section.virtualAddress,

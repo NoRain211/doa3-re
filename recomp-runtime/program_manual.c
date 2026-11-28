@@ -2,6 +2,7 @@
 #ifdef RECOMP_FULL_PROGRAM
 #include "doa3_collision_adapter.h"
 #include "costume_pages_adapter.h"
+#include "doa3_pp.h"
 #endif
 #include "controller_settings.h"
 #include "kernel_abi.h"
@@ -297,6 +298,10 @@ static void enter_collection_screen(void)
    moving it into the DOA3 group. */
 RecompFunction recomp_lookup_manual(uint32_t guest_address)
 {
+#if defined(RECOMP_DOA3_PP_BINDINGS) && defined(RECOMP_FULL_PROGRAM)
+    /* DOA3++ mod code, which has no USA address to map to. */
+    if (guest_address == 0x002355e0u) return recomp_doa3_pp_keep_half;
+#endif
 #ifdef RECOMP_DOA3_JP_BINDINGS
     guest_address = recomp_doa3_jp_usa_address(guest_address);
     if (guest_address == 0u) return NULL;

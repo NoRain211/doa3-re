@@ -21,7 +21,8 @@
 > [!IMPORTANT]
 > This project ships **no game files**. You need your own legally obtained copy
 > of the Xbox game: the **Japan 3.1** disc, the main build, the USA 3.0
-> disc or the Europe 3.2 disc (in bring-up). It is not affiliated with or
+> disc, the Europe 3.2 disc (in bring-up) or the DOA3++ 1.46a mod of the
+> Japan disc. It is not affiliated with or
 > endorsed by the game's rights holders.
 
 ## About
@@ -55,7 +56,8 @@ and costumes; the USA 3.0 disc still builds, and the Europe 3.2 disc (XDK
 the launcher tell them apart by `default.xbe`, keep each in its own extraction
 and play folder (so saves never mix), and the launcher shows which one is
 installed. Japan specifics are in [Japan 3.1](docs/doa3-jp-test.md), Europe's
-in [Europe 3.2](docs/doa3-eur-test.md).
+in [Europe 3.2](docs/doa3-eur-test.md). The DOA3++ 1.46a mod folder builds
+too, from the Japan bindings; see [DOA3++](docs/doa3-pp.md).
 
 | Area | State |
 | --- | --- |
@@ -192,6 +194,28 @@ downloaded once from their MediaFire links into the play folder's
 skips them.
 To uninstall, delete the folder; free camera screenshots stay in
 `Pictures/DOA3`.
+
+### DOA3++
+
+The port also builds the DOA3++ 1.46a fan mod of the Japan disc. You need the
+mod already applied: its game folder, or an ISO of it. The build does not
+patch a Japan disc, and other DOA3++ versions are refused.
+
+1. Drag the DOA3++ folder, or its `Default.xbe`, onto `Launcher.exe`, or
+   choose it on the launcher's **GAME** page. On macOS and Linux, drop it on
+   `./launcher.sh`, or run `./build_game.sh "<DOA3++ folder>"`. From the
+   command line, give the folder, not the XBE:
+   `python tools/build_game.py "<DOA3++ folder>"`.
+2. Select **Build**. The build makes its own play folder,
+   `private/play-disc-pp`, and puts the mod costumes in its own save folder
+   (`TDATA/54430000`). Files on another drive are copied (about 4.4 GB with
+   movies).
+3. On the **GAME** page, set **Version** to DOA3++ 1.46a and select
+   **START GAME**.
+
+The first boot spends about two minutes filling the game's cache behind the
+opening movie. Online, DOA3++ players meet only other DOA3++ players on the
+same port version. Details are in [DOA3++](docs/doa3-pp.md).
 
 ### Controls
 
