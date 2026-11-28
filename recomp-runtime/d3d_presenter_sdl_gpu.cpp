@@ -34,6 +34,7 @@ constexpr uint32_t kPaletteBytes = 256u * 4u;
 constexpr uint64_t kTargetByteLimit = 64u * 1024u * 1024u;
 constexpr uint32_t kInitialVertexCapacity = 32u * 1024u * 1024u; // 32 MB
 constexpr uint32_t kInitialIndexCapacity = 16u * 1024u * 1024u;  // 16 MB
+constexpr uint32_t kTextureStagingBytes = 8u * 1024u * 1024u;   // larger uploads get their own transfer buffer
 // TransformUniforms in floats: the header every draw pushes, then the
 // fixed-function lighting block. SDL's Vulkan backend binds 4 KB per uniform
 // slot, so vertex program constants live in their own slot.
@@ -400,10 +401,12 @@ struct RecompD3dPresenter {
     SDL_GPUBuffer *draw_index_buffer = nullptr;
     SDL_GPUTransferBuffer *draw_vertex_transfer = nullptr;
     SDL_GPUTransferBuffer *draw_index_transfer = nullptr;
+    SDL_GPUTransferBuffer *texture_transfer = nullptr; // one staging buffer for texture uploads
     uint32_t draw_vertex_capacity = kInitialVertexCapacity;
     uint32_t draw_index_capacity = kInitialIndexCapacity;
     uint32_t draw_vertex_used = 0u;
     uint32_t draw_index_used = 0u;
+    uint32_t texture_used = 0u;
 
     // Current segment batch
     DrawSegment segment;
@@ -929,6 +932,52 @@ bool ensureDynamicBuffers(RecompD3dPresenter *presenter, uint32_t req_vbytes, ui
 
 void flushSegment(RecompD3dPresenter *presenter);
 
+struct TextureUpload {
+    SDL_GPUTransferBuffer *transfer = nullptr;
+    uint32_t offset = 0u;
+    uint32_t size = 0u;
+    bool staged = false;
+};
+
+/* Reserves room for one texture upload. Uploads up to 8 MiB share a staging
+   buffer, cycled when it is full; a stage change uploads hundreds of mip
+   levels in one frame, and a transfer buffer for each took time to make and,
+   two presents later, a long submit to free. */
+bool reserveTextureUpload(RecompD3dPresenter *presenter, uint32_t size, TextureUpload &upload)
+{
+    const bool staged = size <= kTextureStagingBytes;
+    SDL_GPUTransferBufferCreateInfo info{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+        staged ? kTextureStagingBytes : size, 0};
+    if (staged && presenter->texture_transfer == nullptr) {
+        presenter->texture_transfer = SDL_CreateGPUTransferBuffer(presenter->device, &info);
+    }
+    upload.transfer = staged ? presenter->texture_transfer
+                             : SDL_CreateGPUTransferBuffer(presenter->device, &info);
+    upload.size = size;
+    upload.staged = staged;
+    if (upload.transfer == nullptr) return false;
+    // D3D12 copies texels from 512-byte offsets; SDL moves any other upload to a temporary buffer.
+    uint32_t offset = staged ? (presenter->texture_used + 511u) & ~511u : 0u;
+    if (offset + size > info.size) offset = 0u;
+    upload.offset = offset;
+    return true;
+}
+
+/* Maps the upload's room. cycle starts the staging buffer again, keeping the
+   bytes that recorded uploads still read. */
+void *mapTextureUpload(RecompD3dPresenter *presenter, const TextureUpload &upload, bool &cycle)
+{
+    cycle = upload.staged && upload.offset == 0u;
+    return SDL_MapGPUTransferBuffer(presenter->device, upload.transfer, cycle);
+}
+
+void finishTextureUpload(RecompD3dPresenter *presenter, TextureUpload &upload, bool mapped)
+{
+    // A failed map at offset 0 did not cycle, so the next upload must start again too.
+    if (upload.staged && mapped) presenter->texture_used = upload.offset + upload.size;
+    else if (!upload.staged) SDL_ReleaseGPUTransferBuffer(presenter->device, upload.transfer);
+}
+
 SDL_GPUTexture *prepareTexture(RecompD3dPresenter *presenter, const RecompD3dPresenterDrawCommand &draw)
 {
     const RecompD3dTextureDesc &desc = draw.texture;
@@ -1004,27 +1053,27 @@ SDL_GPUTexture *prepareTexture(RecompD3dPresenter *presenter, const RecompD3dPre
                 // Queued draws sampled the old contents; record them before the upload.
                 if (!presenter->segment.draws.empty()) flushSegment(presenter);
                 const uint32_t tbuf_size = desc.width * desc.height * 4u;
-                SDL_GPUTransferBufferCreateInfo tbuf_info{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, tbuf_size, 0};
-                SDL_GPUTransferBuffer *tbuf = SDL_CreateGPUTransferBuffer(presenter->device, &tbuf_info);
-                if (tbuf) {
-                    void *map = SDL_MapGPUTransferBuffer(presenter->device, tbuf, false);
+                TextureUpload upload;
+                if (reserveTextureUpload(presenter, tbuf_size, upload)) {
+                    bool cycle = false;
+                    void *map = mapTextureUpload(presenter, upload, cycle);
                     if (map) {
                         const auto *src = static_cast<const uint8_t *>(draw.texture_bytes);
-                        auto *dst = static_cast<uint8_t *>(map);
+                        auto *dst = static_cast<uint8_t *>(map) + upload.offset;
                         for (uint32_t y = 0u; y < desc.height; ++y) {
                             std::memcpy(dst + y * (desc.width * 4u), src + y * desc.pitch, desc.width * 4u);
                         }
-                        SDL_UnmapGPUTransferBuffer(presenter->device, tbuf);
+                        SDL_UnmapGPUTransferBuffer(presenter->device, upload.transfer);
                         SDL_GPUCommandBuffer *cmdbuf = getCommandBuffer(presenter);
                         SDL_GPUCopyPass *cpass = SDL_BeginGPUCopyPass(cmdbuf);
                         if (cpass) {
-                            SDL_GPUTextureTransferInfo src_info{tbuf, 0, desc.width, desc.height};
+                            SDL_GPUTextureTransferInfo src_info{upload.transfer, upload.offset, desc.width, desc.height};
                             SDL_GPUTextureRegion dst_reg{entry.texture, 0, 0, 0, 0, 0, desc.width, desc.height, 1};
                             SDL_UploadToGPUTexture(cpass, &src_info, &dst_reg, false);
                             SDL_EndGPUCopyPass(cpass);
                         }
                     }
-                    SDL_ReleaseGPUTransferBuffer(presenter->device, tbuf);
+                    finishTextureUpload(presenter, upload, map != nullptr);
                 }
             }
             return entry.texture;
@@ -1090,17 +1139,17 @@ SDL_GPUTexture *prepareTexture(RecompD3dPresenter *presenter, const RecompD3dPre
     SDL_GPUTexture *gpu_tex = SDL_CreateGPUTexture(presenter->device, &tex_info);
     if (!gpu_tex) return nullptr;
 
-    SDL_GPUTransferBufferCreateInfo tbuf_info{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, upload_size, 0};
-    SDL_GPUTransferBuffer *tbuf = SDL_CreateGPUTransferBuffer(presenter->device, &tbuf_info);
-    if (!tbuf) {
+    TextureUpload upload;
+    if (!reserveTextureUpload(presenter, upload_size, upload)) {
         SDL_ReleaseGPUTexture(presenter->device, gpu_tex);
         return nullptr;
     }
 
-    void *map = SDL_MapGPUTransferBuffer(presenter->device, tbuf, false);
+    bool cycle = false;
+    void *map = mapTextureUpload(presenter, upload, cycle);
     if (map) {
-        std::memcpy(map, upload_bytes, upload_size);
-        SDL_UnmapGPUTransferBuffer(presenter->device, tbuf);
+        std::memcpy(static_cast<uint8_t *>(map) + upload.offset, upload_bytes, upload_size);
+        SDL_UnmapGPUTransferBuffer(presenter->device, upload.transfer);
 
         SDL_GPUCommandBuffer *cmdbuf = getCommandBuffer(presenter);
         SDL_GPUCopyPass *cpass = SDL_BeginGPUCopyPass(cmdbuf);
@@ -1109,7 +1158,7 @@ SDL_GPUTexture *prepareTexture(RecompD3dPresenter *presenter, const RecompD3dPre
                 const uint32_t block_bytes = (desc.format_byte == RECOMP_D3D_TEXTURE_FORMAT_DXT1) ? 8u : 16u;
                 uint32_t cur_w = desc.width, cur_h = desc.height, cur_offset = 0u;
                 for (uint32_t lvl = 0; lvl < levels; ++lvl) {
-                    SDL_GPUTextureTransferInfo src_info{tbuf, cur_offset, 0, 0};
+                    SDL_GPUTextureTransferInfo src_info{upload.transfer, upload.offset + cur_offset, 0, 0};
                     SDL_GPUTextureRegion dst_reg{gpu_tex, lvl, 0, 0, 0, 0, cur_w, cur_h, 1};
                     SDL_UploadToGPUTexture(cpass, &src_info, &dst_reg, false);
 
@@ -1119,14 +1168,14 @@ SDL_GPUTexture *prepareTexture(RecompD3dPresenter *presenter, const RecompD3dPre
                     cur_h = cur_h > 1u ? cur_h / 2u : 1u;
                 }
             } else {
-                SDL_GPUTextureTransferInfo src_info{tbuf, 0, desc.width, desc.height};
+                SDL_GPUTextureTransferInfo src_info{upload.transfer, upload.offset, desc.width, desc.height};
                 SDL_GPUTextureRegion dst_reg{gpu_tex, 0, 0, 0, 0, 0, desc.width, desc.height, 1};
                 SDL_UploadToGPUTexture(cpass, &src_info, &dst_reg, false);
             }
             SDL_EndGPUCopyPass(cpass);
         }
     }
-    SDL_ReleaseGPUTransferBuffer(presenter->device, tbuf);
+    finishTextureUpload(presenter, upload, map != nullptr);
 
     const uint32_t slot = presenter->next_texture_slot;
     TextureEntry &entry = presenter->textures[slot];
@@ -4119,6 +4168,7 @@ RecompD3dPresenterError recomp_d3d_presenter_destroy(
     if (p->draw_index_buffer) SDL_ReleaseGPUBuffer(p->device, p->draw_index_buffer);
     if (p->draw_vertex_transfer) SDL_ReleaseGPUTransferBuffer(p->device, p->draw_vertex_transfer);
     if (p->draw_index_transfer) SDL_ReleaseGPUTransferBuffer(p->device, p->draw_index_transfer);
+    if (p->texture_transfer) SDL_ReleaseGPUTransferBuffer(p->device, p->texture_transfer);
     p->draw_vertex_used = 0u;
     p->draw_index_used = 0u;
 
