@@ -32,13 +32,20 @@ Netplay, replays and SyncTest run guest time on the frame-locked clock, which
 falls behind real time when frames run slow and jumps when the game waits, so
 both runners' cursors agree. Host output there keeps its own place in each
 buffer on the real clock, outside the rollback state: a one-shot plays on to
-its end, a ring runs up to 50 ms ahead into its loop region, and output falls
+its end, a ring plays on into the last span the game filled, and output falls
 up to 100 ms behind the guest's cursor before it skips to it. Both cursors the
 game reads stay on the game thread and guest time. A re-simulated frame
 neither plays nor moves that place, a rewind neither replays nor loses what
 was heard, and a buffer's created identity and its restarted generations
 resync it. The output pump thread runs on this clock too and feeds only that
-place. Rings still gap when slow frames outrun the game's refills.
+place. Lock times the span the game fills, and Unlock, or the next Lock,
+commits it; retail's Unlock is a no-op, so its replacement is where that call
+takes effect. A ring keeps a 50 ms forward bound as a floor, which is all the
+adapter knows it holds; a span the game has filled extends that bound, and one
+it has already played out leaves it. Rings still gap when slow frames outrun
+the game's refills. DOA2U observed that a stall within a fill left the host
+with nothing to play, which cut the announcer and music at round boundaries
+online; this ports that fix, but no DOA3 trace yet shows the same cut.
 
 The watchdog exits on another thread. Audio shutdown joins the producer and
 parks further guest audio calls under the adapter lock before destroying

@@ -108,6 +108,9 @@ typedef struct Buffer {
     uint32_t base_hz;    /* SetFrequency before Doppler */
     RecompHrtfVoice hrtf;
     uint64_t send_frame; /* bus frame after this voice's last reverb send */
+    /* When the span the game last filled finishes playing. Lock times it and
+       Unlock, or the next Lock, commits it (retail's Unlock is a no-op). */
+    uint64_t filled_until_ms, locked_until_ms;
     /* Names each restart of this buffer's playback for heard[]; saved with the
        state, so a rewind across one resyncs host output. */
     uint32_t generation;
@@ -315,7 +318,16 @@ static uint64_t bytes_for_ms(const RecompDsoundBufferModel *model, uint64_t ms)
     return ms * model->sample_rate / 1000u * model->block_align;
 }
 
-/* How far host output may run ahead of the guest's play cursor, and fall behind it. */
+/* How long a decoded span takes to play, the inverse of bytes_for_ms. */
+static uint32_t ms_for_bytes(const RecompDsoundBufferModel *model, uint32_t bytes)
+{
+    const uint64_t rate = (uint64_t)model->sample_rate * model->block_align;
+    return rate ? (uint32_t)((uint64_t)bytes * 1000u / rate) : 0u;
+}
+
+/* How far host output may run ahead of the guest's play cursor, and fall behind
+   it. A ring the game has not filled since it played keeps this forward bound:
+   until it does, the adapter cannot tell how much of the ring holds data. */
 enum { HEARD_AHEAD_MS = 50u, HEARD_BEHIND_MS = 100u };
 
 /* The last guest time the game thread pumped at. The pump thread reads guest
@@ -376,10 +388,21 @@ static uint32_t heard_span(Buffer *clock, uint64_t now, uint32_t *offset, uint64
     int64_t place = (int64_t)start - copy.cursor_bytes;
     if (looping) {
         /* A ring reuses the oldest quarter of itself before the game refills
-           it, so output keeps a quarter lap of it behind the guest's cursor. */
+           it, so output keeps a quarter lap of it behind the guest's cursor,
+           and plays on ahead into the last span the game filled. A guest
+           stall, a slow frame, a load or a wait for the other player, freezes
+           guest time while output keeps real time; a fixed forward bound
+           would then stop feeding the device while the ring still holds the
+           voices it carries, and cut them. */
         span = copy.loop_end_bytes - copy.loop_start_bytes;
         if (span == 0u) return 0u; /* an empty loop region has nothing to play */
+        /* The fixed bound is the floor; a span the game filled may extend it,
+           and one it has already played out falls back to the floor. */
         ahead = bytes_for_ms(&copy, HEARD_AHEAD_MS);
+        if (clock->filled_until_ms > now) {
+            const uint64_t lead = bytes_for_ms(&copy, clock->filled_until_ms - now);
+            if (lead > ahead) ahead = lead;
+        }
         if (ahead > span) ahead = span;
         if (behind > span - span / 4u) behind = span - span / 4u;
         /* A ring under ahead + behind keeps no midpoint to fall back through;
@@ -631,16 +654,23 @@ static void start_output_pump(void)
 }
 #endif
 
-static Buffer *buffer_at(uint32_t handle)
+static Buffer *buffer_slot_at(uint32_t handle)
 {
-    uint32_t slot = (handle - BUFFER_HANDLE_BASE) / BUFFER_HANDLE_STRIDE;
+    uint32_t slot = handle >= BUFFER_HANDLE_BASE ? (handle - BUFFER_HANDLE_BASE) / BUFFER_HANDLE_STRIDE : BUFFER_COUNT;
 
     if (handle < BUFFER_HANDLE_BASE ||
         (handle - BUFFER_HANDLE_BASE) % BUFFER_HANDLE_STRIDE != 0u ||
         slot >= BUFFER_COUNT || !buffers[slot].used) {
-        recomp_stop(2, "dsound:buffer:0x%08x", (unsigned)handle);
+        return NULL;
     }
     return &buffers[slot];
+}
+
+static Buffer *buffer_at(uint32_t handle)
+{
+    Buffer *buffer = buffer_slot_at(handle);
+    if (buffer == NULL) recomp_stop(2, "dsound:buffer:0x%08x", (unsigned)handle);
+    return buffer;
 }
 
 static void set_u32(uint32_t address, uint32_t value)
@@ -669,6 +699,8 @@ static void reset_output(Buffer *buffer)
     recomp_audio_output_reset_voice((uint32_t)(buffer - buffers));
     buffer->output_model = buffer->model;
     buffer->send_frame = 0u;
+    /* A new place in the buffer starts unfilled: Lock times the next fill. */
+    buffer->filled_until_ms = buffer->locked_until_ms = 0u;
     ++buffer->generation;
     RecompHrtfFilter filter = buffer->hrtf.filter;
     memset(&buffer->hrtf, 0, sizeof buffer->hrtf);
@@ -686,8 +718,13 @@ static uint32_t doppler_hz(const Buffer *buffer)
 static uint32_t apply_frequency(Buffer *buffer)
 {
     const uint32_t hz = doppler_hz(buffer);
+    const uint32_t previous = buffer->model.sample_rate;
     pump_buffer(buffer, now_ms());
     uint32_t result = recomp_dsound_buffer_set_frequency(&buffer->model, hz, now_ms());
+    /* A fill timed at the old rate no longer applies, but a redundant call
+       leaves the rate, and the fill, as they were. */
+    if (result == RECOMP_DSOUND_OK && buffer->model.sample_rate != previous)
+        buffer->filled_until_ms = buffer->locked_until_ms = 0u;
     /* Retime only: advancing the output cursor would skip audio the pump has
        not sent yet (it waits 10 ms between sends). */
     if (result == RECOMP_DSOUND_OK) buffer->output_model.sample_rate = buffer->model.sample_rate;
@@ -865,14 +902,14 @@ static void buffer_lock(void)
     uint32_t bytes = kernel_arg(3u);
     uint32_t flags = kernel_arg(8u);
     uint32_t first;
+    uint64_t now = now_ms();
 
     if (size == 0u) {
         kernel_return(8u, RECOMP_DSOUND_INVALID_PARAM);
         return;
     }
     if (flags & DSBLOCK_FROMWRITECURSOR) {
-        offset = aligned(buffer,
-                         recomp_dsound_buffer_cursor(&buffer->model, now_ms()));
+        offset = aligned(buffer, recomp_dsound_buffer_cursor(&buffer->model, now));
     }
     if ((flags & DSBLOCK_ENTIREBUFFER) || bytes > size) {
         bytes = size;
@@ -883,7 +920,47 @@ static void buffer_lock(void)
     set_u32(kernel_arg(5u), first);
     set_u32(kernel_arg(6u), bytes > first ? buffer->data : 0u);
     set_u32(kernel_arg(7u), bytes - first);
+    /* The span this Lock fills ends this long after the play cursor: host
+       output may play into it while guest time stands still, so commit the
+       span the game filled last (the next Lock or the Unlock does it). Only a
+       ring looping the whole buffer is timed, and a fill of all of it, or of
+       most of it ending at the cursor, spans a whole lap. A fill the cursor has already
+       passed repeats only what was heard, so it keeps the fixed bound. */
+    if (buffer->locked_until_ms != 0u) buffer->filled_until_ms = buffer->locked_until_ms;
+    buffer->locked_until_ms = 0u;
+    if (bytes != 0u && buffer->model.playing && buffer->model.loop_start_bytes == 0u &&
+        buffer->model.loop_end_bytes == buffer->model.size_bytes &&
+        buffer->model.size_bytes != 0u) {
+        /* The play cursor at this instant, as the game's own poll reads it. */
+        RecompDsoundBufferModel guest = buffer->model;
+        const uint32_t cursor = aligned(buffer, recomp_dsound_buffer_cursor(&guest, now));
+        const uint32_t end = (offset + bytes) % size;
+        /* Forward from the cursor to the fill's end; it is inside the fill, and
+           so genuinely ahead, only when that distance is at most the fill. */
+        const uint32_t ahead = (end + size - cursor) % size;
+        /* shortcut: a fill ending at the cursor spans a lap only when it covers
+           at least half the ring (written up to the play cursor); measure the
+           game's real fill sizes if a smaller one turns up. */
+        if (bytes == size || (ahead == 0u && bytes >= size / 2u)) {
+            buffer->locked_until_ms = now + ms_for_bytes(&buffer->model, buffer->model.size_bytes);
+        } else if (ahead <= bytes) {
+            buffer->locked_until_ms = now + ms_for_bytes(&buffer->model, decoded_bytes(buffer, ahead));
+        }
+    }
     kernel_return(8u, RECOMP_DSOUND_OK);
+}
+
+/* Retail's Unlock is a no-op; the game still calls it after filling a span,
+   which commits the fill Lock timed. An invalid handle is ignored, as retail
+   ignores its arguments. */
+static void buffer_unlock(void)
+{
+    Buffer *buffer = buffer_slot_at(kernel_arg(1u));
+    if (buffer != NULL && buffer->locked_until_ms != 0u) {
+        buffer->filled_until_ms = buffer->locked_until_ms;
+        buffer->locked_until_ms = 0u;
+    }
+    kernel_return(5u, RECOMP_DSOUND_OK);
 }
 
 static void buffer_play(void)
@@ -1174,6 +1251,7 @@ static void mix_bins(void)
 SERIALIZED(buffer_get_current_position)
 SERIALIZED(buffer_get_status)
 SERIALIZED(buffer_lock)
+SERIALIZED(buffer_unlock)
 SERIALIZED(buffer_play)
 SERIALIZED(buffer_release)
 SERIALIZED(buffer_set_current_position)
@@ -1193,7 +1271,6 @@ SERIALIZED(ok_0)
 SERIALIZED(ok_1)
 SERIALIZED(ok_2)
 SERIALIZED(ok_3)
-SERIALIZED(ok_5)
 SERIALIZED(listener_position)
 SERIALIZED(listener_velocity)
 SERIALIZED(voice_velocity)
@@ -1212,7 +1289,7 @@ RecompFunction recomp_dsound_api_lookup_manual(uint32_t guest_address)
     case DIRECT_SOUND_DO_WORK: return do_work_locked;
     case DS_USE_FULL_HRTF: return ok_0_locked;
     case DS_SET_COOPERATIVE_LEVEL: return ok_3_locked;
-    case BUF_UNLOCK: return ok_5_locked;
+    case BUF_UNLOCK: return buffer_unlock_locked;
     case DS_GET_SPEAKER_CONFIG: return get_speaker_config_locked;
     case DS_DOWNLOAD_EFFECTS_IMAGE: return download_effects_image_locked;
     case DS_SET_POSITION: return listener_position_locked;
