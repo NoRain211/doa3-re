@@ -3226,6 +3226,8 @@ RecompD3dPresenterError recomp_d3d_presenter_create(
 
     MainTextures main_textures;
     if (!createMainTextures(device, main_w, main_h, sample_count, scale != 1.0f, main_textures)) {
+        std::fprintf(stderr, "[presenter] main texture create failed: %s\n",
+            SDL_GetError());
         SDL_ReleaseWindowFromGPUDevice(device, window);
         SDL_DestroyWindow(window);
         SDL_DestroyGPUDevice(device);
@@ -3309,6 +3311,8 @@ RecompD3dPresenterError recomp_d3d_presenter_create(
 
     if (!vb || !ib || !vtb || !itb || !dummy_texture ||
         !filter_sampler || !program_mask_sampler || !point_sampler) {
+        std::fprintf(stderr, "[presenter] resource create failed: %s\n",
+            SDL_GetError());
         if (vb) SDL_ReleaseGPUBuffer(device, vb);
         if (ib) SDL_ReleaseGPUBuffer(device, ib);
         if (vtb) SDL_ReleaseGPUTransferBuffer(device, vtb);
