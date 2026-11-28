@@ -85,7 +85,10 @@ def use_windows_newlines(generated):
     for path in generated.iterdir():
         if path.is_file():
             data = path.read_bytes()
-            path.write_bytes(data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+            converted = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            # A later build may reuse this program folder, so an unchanged file keeps its time.
+            if converted != data:
+                path.write_bytes(converted)
 
 
 def rename_retrying(source, target):
@@ -106,6 +109,47 @@ def program_manifest(generated):
     ebp = sum(p.read_text(encoding="utf-8").count("\n    uint32_t ebp;\n")
               for p in members if p.suffix == ".c")
     return hashlib.sha256(manifest.encode("utf-8")).hexdigest(), ebp
+
+
+def lifter_revision():
+    """The pinned lifter's commit: its checkout's, or the pin a release ZIP records.
+    A checkout with changes is marked, so an edited lifter is not reused."""
+    if not (LIFTER / ".git").exists():
+        # A release ZIP ships the pinned lifter as plain files, without Git.
+        manifest = json.loads((ROOT / "public-export.json").read_text(encoding="utf-8"))
+        return next(link["commit"] for link in manifest["gitlinks"] if link["path"] == "tools/xboxrecomp")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=LIFTER, text=True).strip()
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=LIFTER, text=True).strip():
+        diff = subprocess.check_output(["git", "diff", "HEAD"], cwd=LIFTER)
+        revision += "+" + hashlib.sha256(diff).hexdigest()[:12]
+    return revision
+
+
+def program_recipe(xbe, functions_bytes, recipe_dir, forwards):
+    """What the generated program comes from: the disc's executable, the lifter
+    and Capstone that lift it, the recipe's function list and manual functions,
+    and the forwards file the lift leaves out."""
+    return dict(xbe_sha256=sha256(xbe), lifter_commit=lifter_revision(), capstone=CAPSTONE,
+                functions_sha256=hashlib.sha256(functions_bytes).hexdigest(),
+                manual_functions_sha256=sha256(recipe_dir / "manual_functions.json"),
+                forwards_sha256=sha256(forwards))
+
+
+def reusable_program(folders, recipe, validated):
+    """The existing program folder whose receipt says its generated program came
+    from this exact recipe, is unchanged, and is the validated one: lifting again
+    would write the same files and takes minutes. None when no folder matches."""
+    for folder in sorted(folders, key=lambda path: path.stat().st_mtime, reverse=True):
+        try:
+            receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
+            manifest = program_manifest(folder / "generated")
+        except (OSError, ValueError):
+            continue
+        if (isinstance(receipt, dict) and receipt.get("recipe") == recipe
+                and manifest == (receipt.get("manifest_sha256"), receipt.get("ebp_count"))
+                and manifest == tuple(validated)):
+            return folder
+    return None
 
 
 def movies_cut(disc):
@@ -560,28 +604,42 @@ def build(source, movies=True, extractor=None, costumes=True):
         os.environ["PATH"] = os.pathsep.join(map(str, windows_tools() + [os.environ["PATH"]]))
         shutil.rmtree(ROOT / "private" / "w64devkit-2.11.0", ignore_errors=True)  # 0.5's toolchain, 720 MB
 
-    work = ROOT / "private" / ("program-" + uuid.uuid4().hex[:8])
-    work.mkdir(parents=True)
-    generated = work / "generated"
-    recipe = ROOT / "tools" / version["recipe"]
+    recipe_dir = ROOT / "tools" / version["recipe"]
     # The recipe's stored disassembly result spares every build about three minutes.
-    functions = work / "functions.json"
-    functions.write_bytes(gzip.decompress((recipe / "functions.json.gz").read_bytes()))
-    print(f"Lifting {xbe.name} takes a few minutes.", flush=True)
-    # The missing disasm/func-id/ABI/icall paths keep the lifter to the recipe's inputs.
-    run_logged([sys.executable, "-u", "-m", "tools.recomp", xbe, "--all", "--split", "1000",
-                "--game-name", "Dead or Alive 3",
-                "--functions", functions, "--disasm-dir", work / "none",
-                "--func-id-dir", work / "none", "--abi-dir", work / "none",
-                "--icall-sites", work / "none.json",
-                "--manual-functions", recipe / "manual_functions.json",
-                "--exclude-manual", ROOT / "recomp-runtime" / version["forwards"],
-                "--gen-dir", generated, "--output-dir", work / "metadata"],
-               work / "lift.log", LIFTER)
-    use_windows_newlines(generated)
+    functions_bytes = gzip.decompress((recipe_dir / "functions.json.gz").read_bytes())
+    recipe = program_recipe(xbe, functions_bytes, recipe_dir, ROOT / "recomp-runtime" / version["forwards"])
+    work = reusable_program((ROOT / "private").glob("program-????????"), recipe,
+                            (version["program"], version["ebp"]))
+    if work is not None:
+        generated = work / "generated"
+        print("The generated program already matches this disc and lifter; skipping the lift.", flush=True)
+    else:
+        work = ROOT / "private" / ("program-" + uuid.uuid4().hex[:8])
+        work.mkdir(parents=True)
+        generated = work / "generated"
+        functions = work / "functions.json"
+        functions.write_bytes(functions_bytes)
+        print(f"Lifting {xbe.name} takes a few minutes.", flush=True)
+        # The missing disasm/func-id/ABI/icall paths keep the lifter to the recipe's inputs.
+        run_logged([sys.executable, "-u", "-m", "tools.recomp", xbe, "--all", "--split", "1000",
+                    "--game-name", "Dead or Alive 3",
+                    "--functions", functions, "--disasm-dir", work / "none",
+                    "--func-id-dir", work / "none", "--abi-dir", work / "none",
+                    "--icall-sites", work / "none.json",
+                    "--manual-functions", recipe_dir / "manual_functions.json",
+                    "--exclude-manual", ROOT / "recomp-runtime" / version["forwards"],
+                    "--gen-dir", generated, "--output-dir", work / "metadata"],
+                   work / "lift.log", LIFTER)
+        use_windows_newlines(generated)
+    # run_logged refuses a log that exists, and a reused program folder still has the old ones.
+    for log in ("configure.log", "build.log"):
+        (work / log).unlink(missing_ok=True)
     manifest, ebp = program_manifest(generated)
     if (manifest, ebp) != (version["program"], version["ebp"]):
         raise ValueError(f"Generated program {manifest} differs from the validated {version['program']}")
+    # What a later build may reuse: this program's recipe and the manifest it wrote.
+    (work / "receipt.json").write_text(json.dumps(
+        {"recipe": recipe, "manifest_sha256": manifest, "ebp_count": ebp}, indent=2) + "\n", encoding="utf-8")
 
     build_dir = runner_dir(version)
     # A build folder cannot change generator; earlier Windows builds used

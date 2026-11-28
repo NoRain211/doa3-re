@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Play-disc linking with and without movies, on a synthetic disc."""
+import gzip
 import hashlib
 import io
 import http.client
@@ -379,6 +380,145 @@ class BuildRecordTests(unittest.TestCase):
         listed = [{"version": "USA 3.0", "play_disc": "play-disc", "xbe": "default.xbe",
                    "build_dir": "build/recomp-program"}]
         self.assertEqual(installed_versions({"version": "USA 3.0", "installed": listed}), listed)
+
+
+class ProgramReuseTests(unittest.TestCase):
+    def test_a_program_is_reused_only_from_the_same_recipe_and_unchanged(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / "generated").mkdir()
+            for name in ("recomp_0000.c", "recomp_dispatch.c", "recomp_funcs.h"):
+                (work / "generated" / name).write_text("int x;\n")
+            manifest, ebp = build_game.program_manifest(work / "generated")
+            recipe = {"xbe_sha256": "a"}
+            receipt = work / "receipt.json"
+            receipt.write_text(json.dumps({"recipe": recipe, "manifest_sha256": manifest, "ebp_count": ebp}))
+            self.assertEqual(build_game.reusable_program([work], recipe, (manifest, ebp)), work)
+            self.assertIsNone(build_game.reusable_program([work], {"xbe_sha256": "b"}, (manifest, ebp)))
+            self.assertIsNone(build_game.reusable_program([work], dict(recipe, capstone="0.0"), (manifest, ebp)))
+            # A program the build would reject for this disc is lifted again, not reused.
+            self.assertIsNone(build_game.reusable_program([work], recipe, ("0" * 64, 0)))
+            self.assertEqual(build_game.reusable_program([work], recipe, (manifest, ebp)), work)
+            # A changed chunk, a receipt that is no receipt, and a missing one are all lifted again.
+            (work / "generated" / "recomp_0000.c").write_text("int y;\n")
+            self.assertIsNone(build_game.reusable_program([work], recipe, (manifest, ebp)))
+            (work / "generated" / "recomp_0000.c").write_text("int x;\n")
+            receipt.write_text("[]")
+            self.assertIsNone(build_game.reusable_program([work], recipe, (manifest, ebp)))
+            receipt.unlink()
+            self.assertIsNone(build_game.reusable_program([work], recipe, (manifest, ebp)))
+
+    def test_the_recipe_covers_the_manual_functions_and_forwards(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            xbe = root / "default.xbe"
+            xbe.write_bytes(b"xbe")
+            recipe_dir = root / "recipe"
+            recipe_dir.mkdir()
+            manual = recipe_dir / "manual_functions.json"
+            manual.write_text("{}")
+            forwards = root / "program_forwards.c"
+            forwards.write_text("")
+            with patch.object(build_game, "lifter_revision", return_value="abc"):
+                recipe = build_game.program_recipe(xbe, b"[]", recipe_dir, forwards)
+                manual.write_text('{"a": 1}')
+                manual_changed = build_game.program_recipe(xbe, b"[]", recipe_dir, forwards)
+                forwards.write_text("int x;\n")
+                forwards_changed = build_game.program_recipe(xbe, b"[]", recipe_dir, forwards)
+            self.assertEqual(recipe["lifter_commit"], "abc")
+            self.assertNotEqual(recipe["manual_functions_sha256"], manual_changed["manual_functions_sha256"])
+            self.assertNotEqual(manual_changed["forwards_sha256"], forwards_changed["forwards_sha256"])
+
+    def test_an_edited_lifter_checks_out_is_marked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lifter = Path(folder) / "lifter"
+            (lifter / ".git").mkdir(parents=True)
+            answers = {"rev-parse": "abc\n", "status": "\n", "diff": b""}
+
+            def git(args, **kwargs):
+                return answers[args[1]]
+            with patch.object(build_game, "LIFTER", lifter), \
+                    patch.object(build_game.subprocess, "check_output", side_effect=git):
+                self.assertEqual(build_game.lifter_revision(), "abc")
+                answers["status"] = " M tools/recomp.py\n"
+                answers["diff"] = b"-old\n+new\n"
+                edited = build_game.lifter_revision()
+                self.assertTrue(edited.startswith("abc+"), edited)
+                answers["diff"] = b"-old\n+other\n"
+                self.assertNotEqual(build_game.lifter_revision(), edited)
+
+    def test_a_reused_program_builds_over_the_previous_logs(self):
+        class FakeProcess:
+            def __init__(self, *args, **kwargs):
+                self.stdout = iter(())
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *error):
+                return False
+
+            def wait(self):
+                return 0
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "private").mkdir()
+            (root / "tools" / "doa3").mkdir(parents=True)
+            (root / "tools" / "doa3" / "functions.json.gz").write_bytes(gzip.compress(b"[]"))
+            work = root / "private" / "program-abcdef12"
+            (work / "generated").mkdir(parents=True)
+            for name in ("recomp_0000.c", "recomp_dispatch.c", "recomp_funcs.h"):
+                (work / "generated" / name).write_text("int x;\n")
+            (work / "configure.log").write_bytes(b"old configure\n")
+            (work / "build.log").write_bytes(b"old build\n")
+            manifest, ebp = build_game.program_manifest(work / "generated")
+            recipe = {"xbe_sha256": "a"}
+            (work / "receipt.json").write_text(json.dumps(
+                {"recipe": recipe, "manifest_sha256": manifest, "ebp_count": ebp}))
+            disc = root / "user-disc"
+            disc.mkdir()
+            xbe = disc / "default.xbe"
+            xbe.write_bytes(b"xbe")
+            version = {"name": "USA 3.0", "recipe": "doa3", "forwards": "program_forwards.c",
+                       "jp": False, "eur": False, "suffix": "", "program": manifest, "ebp": ebp}
+            with patch.object(build_game, "ROOT", root), patch("build_game.sys.platform", "linux"), \
+                    patch.object(build_game, "check_tools"), patch.object(build_game, "find_disc", return_value=disc), \
+                    patch.object(build_game, "disc_version", return_value=(xbe, version)), \
+                    patch.object(build_game, "prepare_play_disc"), patch.object(build_game, "program_recipe",
+                                                                                 return_value=recipe), \
+                    patch.object(build_game, "linux_compilers", return_value=None), \
+                    patch.object(build_game, "available_memory", return_value=None), \
+                    patch("extract_iso.subprocess.Popen", FakeProcess), patch("builtins.print"):
+                build_game.build(disc, movies=True, costumes=False)
+            self.assertEqual((work / "configure.log").read_bytes(), b"")
+            self.assertEqual((work / "build.log").read_bytes(), b"")
+            self.assertEqual([folder.name for folder in (root / "private").glob("program-*")], [work.name],
+                             "the program was reused, not lifted again")
+
+    def test_unchanged_generated_files_keep_their_time(self):
+        # A reused program's files stay untouched, so the runtime sources stay current.
+        with tempfile.TemporaryDirectory() as folder:
+            generated = Path(folder)
+            kept, converted = generated / "recomp_0000.c", generated / "recomp_0001.c"
+            kept.write_bytes(b"a\r\nb\r\n")
+            converted.write_bytes(b"a\nb\n")
+            os.utime(kept, ns=(1, 1))
+            os.utime(converted, ns=(1, 1))
+            with patch("build_game.sys.platform", "darwin"):
+                build_game.use_windows_newlines(generated)
+            self.assertEqual(kept.stat().st_mtime_ns, 1)
+            self.assertEqual(converted.read_bytes(), b"a\r\nb\r\n")
+            self.assertNotEqual(converted.stat().st_mtime_ns, 1)
+
+    def test_a_release_without_git_takes_the_lifter_pin(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "tools" / "lifter").mkdir(parents=True)
+            (root / "public-export.json").write_text(json.dumps(
+                {"gitlinks": [{"path": "tools/xboxrecomp", "commit": "abc"}]}), encoding="utf-8")
+            with patch.object(build_game, "ROOT", root), patch.object(build_game, "LIFTER", root / "tools" / "lifter"):
+                self.assertEqual(build_game.lifter_revision(), "abc")
 
 
 class BuildJobsTests(unittest.TestCase):
