@@ -1,34 +1,49 @@
 # Changelog
 
-## Unreleased
+## 0.8.2 — 2026-11-28
+
+Every costume in the select menu, paged 9 rows at a time, and Quit Game
+without the extra prompt.
 
 ### Added
 
 - **More than 9 costumes per character** in the USA and Japan builds. The
   select menu lists up to 64 save costumes per character beside the disc's,
-  9 rows to a page; Left and Right flip pages. The build now installs every
-  costume from the packs, not only the 6 or 7 the old menu showed.
+  9 rows to a page; Left and Right flip pages, and Up and Down cross from one
+  page to the next. The build now installs every costume from the packs, not
+  only the 6 or 7 the old menu showed.
 
 ### Changed
 
 - **Quit Game quits without asking.** A on the main menu's Quit Game now
   quits to the desktop once any save in progress is written, without the
   quit prompt. Holding Back still asks.
+- **Faster Linux builds** (#154). Linux compiles the game with Clang when it
+  is installed, and sets the number of build jobs by free memory, so builds
+  on machines with little memory no longer run out of it.
+- **Rebuilds skip unchanged code** (#155). A build no longer recompiles the
+  whole game when the lift made the same code.
 
 ### Fixed
 
-- **Mod costumes hid Booster Disc costumes** (#131). The select menu shows 6
-  or 7 save costumes per character (9 with the disc's), taken from the first
-  file names, and 0.8.1 added up to 8 per character, whose names come before
-  the Booster Disc's. With the Booster set installed, 10 of its 25 costumes,
-  both of Kasumi's among them, went missing. The build now adds only the room
-  each character has left. A save folder 0.8.1 already filled keeps its
-  costumes: delete the extra mod costumes there to get the Booster ones back.
+- **Mod costumes hid Booster Disc costumes** (#131). The menu showed only 6
+  or 7 save costumes per character, so with the Booster set installed, 0.8.1's
+  packs pushed 10 of its 25 costumes off the menu, both of Kasumi's among
+  them. The paged menu shows them all, also in save folders 0.8.1 filled.
 - **Tag partners lost their swimsuits** (#150). Both women on a Tag
   Battle team shared one swimsuit, so the partner who tagged in went back
   to her DOA3 costume (or her first favorite), and her suit was lost again
   at every tag. Each partner now keeps her own swimsuit, starts in her own
   favorite, and the L3 menu changes the partner on screen.
+- **Gultigargar's costume pack skipped on Linux** (#151). The pack is a RAR,
+  and the Steam Deck and other minimal Linux setups had no `bsdtar` to unpack
+  it. The setup script now installs it.
+- **Netplay closed on Linux** (#156). Looking for the latest profile, the
+  runner read a save folder as a file, and Linux ended the program. Folders
+  are now skipped.
+- **A build folder copied from an older release failed to build** (#158).
+  The build now starts that folder over, as it does when the compiler
+  changes.
 
 ## 0.8.1 — 2026-11-24
 
