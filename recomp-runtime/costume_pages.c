@@ -38,7 +38,10 @@ void costume_tables_add(CostumeTables *tables, unsigned prefix, const char *name
         slots[i] = (CostumeSlot){key, -1, -1};
         ++*count;
     }
-    unsigned index = tables->name_count++;
+    /* A second file for the same half (kas0Aold.xpr after kas0A.xpr) replaces
+       the first in its entry, so names never outnumber slot halves. */
+    int16_t half = xpr ? slots[i].xpr : slots[i].cat;
+    unsigned index = half >= 0 ? (unsigned)half : tables->name_count++;
     strncpy(tables->names[index], name, COSTUME_NAME_SIZE - 1);
     tables->names[index][COSTUME_NAME_SIZE - 1] = '\0';
     if (xpr) slots[i].xpr = (int16_t)index; else slots[i].cat = (int16_t)index;

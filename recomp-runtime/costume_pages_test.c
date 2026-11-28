@@ -47,6 +47,15 @@ int main(void)
     check(costume_tables_get(&tables, 11, 63, &xpr, &cat) && strcmp(xpr, "aya3F.xpr") == 0,
           "the 64th costume is the 64th key");
 
+    /* A second file for the same key and extension takes the first's entry. */
+    costume_tables_reset(&tables);
+    costume_tables_add(&tables, 3, "abc00.xpr");
+    costume_tables_add(&tables, 3, "abc00old.xpr");
+    costume_tables_add(&tables, 3, "abc00.cat");
+    check(tables.name_count == 2, "a duplicate name takes no new entry");
+    check(costume_tables_get(&tables, 3, 0, &xpr, &cat) && strcmp(xpr, "abc00old.xpr") == 0,
+          "the later file wins");
+
     /* 64 complete costumes for every prefix fit in the name table. */
     costume_tables_reset(&tables);
     for (unsigned prefix = 0; prefix < COSTUME_PREFIXES; ++prefix)
