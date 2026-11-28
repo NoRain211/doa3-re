@@ -747,19 +747,22 @@ partial class LauncherForm : Form
         bool ps = PlayStationPad();
         bool shoulders = ps && l1Glyph != null && r1Glyph != null;
         string[] labels = { "BACK", "SELECT", "CHANGE", "PAGE" };
-        string[] names = { ps ? "CIRCLE" : "B", ps ? "CROSS" : "A", "", ps ? "L1/R1" : "LB/RB" };
+        string[] buttons = { ps ? "CIRCLE" : "B", ps ? "CROSS" : "A", "", ps ? "L1/R1" : "LB/RB" };
         Image[] firstGlyphs = { ps ? circleGlyph : null, ps ? crossGlyph : null, null, shoulders ? l1Glyph : null };
         Image[] secondGlyphs = { null, null, null, shoulders ? r1Glyph : null };
+        using (var mutedBrush = new SolidBrush(muted))
+        using (var darkBrush = new SolidBrush(dark))
+        using (var pillBrush = new SolidBrush(Rgb(242, 227, 207)))
         for (int i = 0; i < labels.Length; i++)
         {
             float textW = g.MeasureString(labels[i], smallFont).Width;
             x -= textW;
-            g.DrawString(labels[i], smallFont, new SolidBrush(muted), new RectangleF(x, 0, textW + 4, TopH), near);
+            g.DrawString(labels[i], smallFont, mutedBrush, new RectangleF(x, 0, textW + 4, TopH), near);
             x -= 6;
-            if (names[i] == "")
+            if (buttons[i] == "")
             {
                 x -= 26;
-                g.FillPath(new SolidBrush(Rgb(242, 227, 207)), Pill(x, TopH / 2 - 10, 26, 20));
+                g.FillPath(pillBrush, Pill(x, TopH / 2 - 10, 26, 20));
                 Arrow(g, x + 11, TopH / 2, -1, 0, dark);
                 Arrow(g, x + 15, TopH / 2, 1, 0, dark);
             }
@@ -767,16 +770,16 @@ partial class LauncherForm : Form
             {
                 float w = secondGlyphs[i] == null ? 26 : 44;
                 x -= w;
-                g.FillPath(new SolidBrush(Rgb(242, 227, 207)), Pill(x, TopH / 2 - 10, w, 20));
+                g.FillPath(pillBrush, Pill(x, TopH / 2 - 10, w, 20));
                 g.DrawImage(firstGlyphs[i], x + 5, TopH / 2 - 8, 16, 16);
                 if (secondGlyphs[i] != null) g.DrawImage(secondGlyphs[i], x + 23, TopH / 2 - 8, 16, 16);
             }
             else
             {
-                float w = names[i].Length > 1 ? g.MeasureString(names[i], smallFont).Width + 8 : 20;
+                float w = buttons[i].Length > 1 ? g.MeasureString(buttons[i], smallFont).Width + 8 : 20;
                 x -= w;
-                g.FillPath(new SolidBrush(Rgb(242, 227, 207)), Pill(x, TopH / 2 - 10, w, 20));
-                g.DrawString(names[i], smallFont, new SolidBrush(dark), new RectangleF(x, TopH / 2 - 10, w, 20), center);
+                g.FillPath(pillBrush, Pill(x, TopH / 2 - 10, w, 20));
+                g.DrawString(buttons[i], smallFont, darkBrush, new RectangleF(x, TopH / 2 - 10, w, 20), center);
             }
             x -= 22;
         }
