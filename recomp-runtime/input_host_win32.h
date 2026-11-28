@@ -77,6 +77,9 @@ typedef enum RecompInputHostKey {
     RECOMP_INPUT_HOST_KEY_F6,
     RECOMP_INPUT_HOST_KEY_F,
     RECOMP_INPUT_HOST_KEY_G,
+    /* The free camera's roll keys (free_camera_adapter.c). */
+    RECOMP_INPUT_HOST_KEY_LEFT_BRACKET,
+    RECOMP_INPUT_HOST_KEY_RIGHT_BRACKET,
     RECOMP_INPUT_HOST_KEY_COUNT
 } RecompInputHostKey;
 
