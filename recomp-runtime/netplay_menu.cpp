@@ -433,7 +433,7 @@ static void draw()
 {
     static const char *const items[VersusRows] = {"LOCAL", "HOST ONLINE", "JOIN ONLINE", "FIND MATCH", "NETPLAY SETTINGS"};
     static const char *const details[VersusRows] = {
-        "TWO CONTROLLERS ON THIS MACHINE.",
+        "TWO CONTROLLERS, OR ONE AGAINST THE CPU.",
         "WAIT FOR A PLAYER. FIND MATCH LISTS THE ROOM.",
         "CONNECT TO A PLAYER WHO IS HOSTING.",
         "PICK AN OPEN ROOM, OR QUICK MATCH.",

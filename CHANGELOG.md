@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Versus against the CPU with one controller** in the USA build. With one
+  pad, Versus opens on the main menu; pick Single Battle, then both fighters
+  and the stage. The CPU plays at the Options' Story Mode difficulty, and
+  the result menu's Again and Character Select keep the match against the
+  CPU. Tag Battle still needs two controllers.
+
 ## 0.8.2 — 2026-11-28
 
 Every costume in the select menu, paged 9 rows at a time, and Quit Game
