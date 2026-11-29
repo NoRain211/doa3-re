@@ -30,6 +30,7 @@ The launcher does not set this one:
 | Variable | Effect |
 |---|---|
 | `RECOMP_D3D_VRR=1` | For variable-refresh displays: the game's own 60 Hz timer paces frames instead of the display's refresh. Direct3D 11 only. |
+| `RECOMP_D3D_HDR=0` | SDL_GPU on Vulkan only: keeps the SDR swapchain on a Windows HDR window instead of presenting through scRGB. Unset or any other value means on. |
 
 ## Test harness
 

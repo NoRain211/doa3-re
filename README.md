@@ -65,6 +65,7 @@ too, from the Japan bindings; see [DOA3++](docs/doa3-pp.md).
 | Kernel imports | Shared with doaxbv-re |
 | D3D8 3925 | Device, frame, draws, textures, vertex programs and viewport bound to DOA3 |
 | DirectSound 3936 | Bound; XAudio2 (Windows) or SDL3 (macOS, Linux) output with 3D distance, Doppler and HRTF |
+| Vulkan on a Windows HDR display | Presents through an scRGB swapchain at the window's SDR white level, which composes like Direct3D 11; not yet run with HDR on. `RECOMP_D3D_HDR=0` turns it off |
 | macOS and Linux | Native builds; see [building on macOS and Linux](docs/building.md) |
 | CRI Sofdec movies | Play natively |
 | Hand-written game logic | Stage boundary and danger-zone collision |

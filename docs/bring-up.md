@@ -181,6 +181,22 @@ directory off the include path, so generated code includes the runtime's header.
 - The frame model starts lazily from the static device `0x001C0800` on the
   first Clear, Present or SetGammaRamp, because DOA3 keeps the generated
   CreateDevice.
+- SDL_GPU on Vulkan with a Windows window that has HDR on presents through an
+  `HDR_EXTENDED_LINEAR` (scRGB) swapchain (`d3d_hdr_sdl.h`); Direct3D 11 and
+  Vulkan on an SDR window keep the SDR one. The picture, overlay, gamma pass
+  and every earlier pass still draw to an 8-bit image at the swapchain's size,
+  and a last pass decodes it from sRGB and multiplies by the window's SDR white
+  level (`SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT`), so the window shows SDR
+  content at the user's SDR brightness. Screenshots and frame dumps read the
+  game's picture before that pass. `SDL_EVENT_WINDOW_HDR_STATE_CHANGED` and
+  `SDL_EVENT_WINDOW_DISPLAY_CHANGED` re-read the state after the next present,
+  so an HDR toggle, the SDR brightness slider and a display change follow;
+  `RECOMP_D3D_HDR=0` keeps the SDR swapchain. Why, from doa2u-re's measurement
+  through Windows Graphics Capture: NVIDIA's Vulkan SDR swapchain composed
+  unlike Direct3D 11 and not the same way twice (a flat sRGB 0.5 read 0.40 in
+  one run against 0.96 for Direct3D 12), while scRGB matched Direct3D 11
+  within 1%. The output is SDR content at SDR white, not extended range. Not
+  yet run with HDR on in DOA3.
 - `RECOMP_WATCHDOG_MS` samples registers, dispatch frames and the guest stack
   from a host thread, then stops. It found both spins below.
 - Upstream emits ordinary direct calls as `RECOMP_ABI_CALL(va, sub_X)`, which
