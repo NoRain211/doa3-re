@@ -12,6 +12,7 @@ struct HdrPresent {
     SDL_GPUTextureFormat window_format = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;  // the SDR swapchain's
     bool allowed = false;  // Vulkan, unless RECOMP_D3D_HDR=0
     bool changed = false;  // SDL reported the window's HDR state or display changing
+    bool suspended = false;  // an scRGB image failed; retried after an HDR, display or size change
     float white = 1.0f;    // the window's SDR white level, in scRGB
     SDL_GPUGraphicsPipeline *pipeline = nullptr;
     SDL_GPUTexture *image = nullptr;  // the 8-bit window picture, at the swapchain's size

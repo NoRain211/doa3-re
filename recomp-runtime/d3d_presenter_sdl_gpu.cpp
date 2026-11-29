@@ -621,7 +621,9 @@ void pumpEvents(RecompD3dPresenter *presenter)
                 recomp_input_keyboard_char(static_cast<unsigned char>(*c));
         } else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
             recomp_input_keyboard_reset();
-        } else if (event.type == SDL_EVENT_WINDOW_HDR_STATE_CHANGED || event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) {
+        } else if (event.type == SDL_EVENT_WINDOW_HDR_STATE_CHANGED || event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
+                (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED && presenter->hdr.suspended)) {
+            presenter->hdr.suspended = false;
             presenter->hdr.changed = true;
         } else if (event.type == SDL_EVENT_QUIT) {
             presenter->close_requested = true;
