@@ -546,7 +546,9 @@ struct DepthTargetEntry {
 } // namespace
 
 struct RecompD3dPresenter {
-    RecompD3dPresenterConfig config{};
+    RecompD3dPresenterConfig config{};  // its programs point at the copies below
+    RecompD3dBootProgram programs[RECOMP_D3D_BOOT_PROGRAMS] = {};
+    uint32_t program_count = 0u;
     DWORD owner_thread = 0;
     HINSTANCE instance = nullptr;
     bool owns_window_class = false;
@@ -1846,8 +1848,8 @@ constexpr uint32_t kBootDrawFvfs[] = {
     0x042u, 0x044u, 0x102u, 0x104u, 0x112u, 0x116u, 0x118u, 0x11Au,
     0x142u, 0x144u, 0x212u, 0x216u, 0x21Au, 0x242u, 0x244u, 0x404u};
 
-// ponytail: fixed list; vertex-program shaders and unlisted FVFs still compile on first use.
-void precompileDrawShaders(const std::atomic<bool> *stop)
+// ponytail: fixed list and the guest vertex programs; unlisted FVFs still compile on first use.
+void precompileDrawShaders(const std::atomic<bool> *stop, const RecompD3dPresenterConfig *config)
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
     precompiling = true;
@@ -1859,6 +1861,24 @@ void precompileDrawShaders(const std::atomic<bool> *stop)
             RecompD3dVertexLayout layout;
             std::string source;
             if (!drawShaderSource(fvf, no_program, layout, source)) continue;
+            for (const char *stage : {"vs", "ps"}) {
+                if (stop->load()) return;
+                ID3DBlob *blob = nullptr;
+                const bool vertex = stage[0] == 'v';
+                compiled += compileDrawShader(source.c_str(), vertex ? "vs_main" : "ps_main",
+                    vertex ? "vs_4_0" : "ps_4_1", &blob);
+                releaseCom(blob);
+            }
+        }
+        for (uint32_t i = 0u; i < config->program_count; ++i) {
+            const RecompD3dBootProgram &program = config->programs[i];
+            DrawPipeline pipeline{};
+            pipeline.fvf = program.fvf;
+            pipeline.program_count = program.count;
+            std::memcpy(pipeline.program, program.tokens, sizeof pipeline.program);
+            RecompD3dVertexLayout layout;
+            std::string source;
+            if (!drawShaderSource(pipeline.fvf, pipeline, layout, source)) continue;
             for (const char *stage : {"vs", "ps"}) {
                 if (stop->load()) return;
                 ID3DBlob *blob = nullptr;
@@ -4169,6 +4189,13 @@ RecompD3dPresenterError d3d11_backend_create(
         return RECOMP_D3D_PRESENTER_OUT_OF_MEMORY;
     }
     created->config = *config;
+    // The caller's programs need not outlive this call; keep at most the limit.
+    created->program_count = config->programs
+        ? (std::min)(config->program_count, static_cast<uint32_t>(RECOMP_D3D_BOOT_PROGRAMS)) : 0u;
+    if (created->program_count != 0u)
+        std::copy_n(config->programs, created->program_count, created->programs);
+    created->config.programs = created->programs;
+    created->config.program_count = created->program_count;
     unsigned aspect_w = 16u, aspect_h = 9u;
     created->widescreen = recomp_widescreen(&aspect_w, &aspect_h);
     created->aspect_w = aspect_w;
@@ -4221,7 +4248,7 @@ RecompD3dPresenterError d3d11_backend_create(
         return RECOMP_D3D_PRESENTER_HOST_FAILURE;
     }
     try {
-        created->precompile = std::thread(precompileDrawShaders, &created->precompile_stop);
+        created->precompile = std::thread(precompileDrawShaders, &created->precompile_stop, &created->config);
     } catch (const std::system_error &) {
         // Shaders then compile on first use, as before.
     }

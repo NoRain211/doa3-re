@@ -1,6 +1,8 @@
 #include "d3d_creation_adapter.h"
+#include "d3d_boot_programs.h"
 #include "d3d_creation_model.h"
 #include "d3d_render_state_adapter.h"
+#include "doa3_build.h"
 #ifdef RECOMP_D3D_FRAME_ENABLED
 #include "d3d_frame_adapter.h"
 #endif
@@ -26,7 +28,38 @@ enum {
     D3D_PRESENTATION_INTERVAL = 0x001f2d84u,
     D3D_PUSH_BUFFER_LIMIT_DEFAULT = 0x001f5d50u,
     D3D_PUSH_BUFFER_SIZE_DEFAULT = 0x001f5d54u,
+    /* CreateVertexShader 0x001B40D0 reads a constant token block: a header
+       word (count << 16 | 0x2078), then count NV2A instructions. The game
+       builds one program, from 0x000DAC00 with the declaration at 0x0036AB88
+       and this block at 0x0036ABA0 (Ghidra: 25 instructions, unpatched). Its
+       declaration is the position/normal/UV0 layout attach_vertex_program
+       validates, which draws as FVF 0x112. Japan 3.1's four creation sites
+       share 0x00299F40. Europe 3.2 is expected at +0x940 (the data range in
+       docs/doa3-eur-test.md, not measured for this block); the header and
+       end-bit check skips it if the guess is wrong. */
+    D3D_BOOT_PROGRAM = DOA3(0x0036aba0u, 0x00299f40u, 0x0029a880u),
+    D3D_BOOT_PROGRAM_COUNT = 25u,
+    D3D_BOOT_PROGRAM_FVF = 0x112u,
 };
+
+static RecompD3dBootProgram boot_program_copies[RECOMP_D3D_BOOT_PROGRAMS];
+
+/* Reads that block for the presenter's boot precompile. A block whose header
+   or instruction end bits do not match is skipped: its shader compiles on
+   first use, as before. The copy keeps guest memory out of that thread. */
+static void load_boot_programs(RecompD3dPresenterConfig *config)
+{
+    const uint32_t count = D3D_BOOT_PROGRAM_COUNT;
+    const uint32_t *block = (const uint32_t *)(const void *)recomp_memory(
+        D3D_BOOT_PROGRAM, (1u + count * 4u) * sizeof *block);
+    config->programs = NULL;
+    config->program_count = 0u;
+    if (block != NULL && recomp_d3d_boot_program_read(block, count,
+            D3D_BOOT_PROGRAM_FVF, &boot_program_copies[0])) {
+        config->programs = boot_program_copies;
+        config->program_count = 1u;
+    }
+}
 
 static RecompD3dCreationModel d3d_creation_model;
 
@@ -236,8 +269,13 @@ void recomp_d3d_create_device_adapter(void)
         write_device_state(&d3d_creation_model.device);
         recomp_d3d_render_state_adapter_initialize();
 #ifdef RECOMP_D3D_FRAME_ENABLED
+        /* Only this copy names the programs: device_state is rewound every
+           frame, and the presenter copies them at creation. */
+        RecompD3dPresenterConfig presenter_config =
+            d3d_creation_model.device.presenter_config;
+        load_boot_programs(&presenter_config);
         recomp_d3d_frame_adapter_initialize(
-            &d3d_creation_model.device.presenter_config,
+            &presenter_config,
             d3d_creation_model.device.address);
 #endif
         if (*recomp_memory_u32(D3D_PUSH_BUFFER_LIMIT_DEFAULT) == 0u) {
