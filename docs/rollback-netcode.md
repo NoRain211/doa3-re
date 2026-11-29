@@ -182,7 +182,10 @@ whose `.recomp-storage` starts alike, or the game loads different saves:
 Each frame run again costs about 5 ms with one frame of rollback and 7.4 ms
 at eight, against 3.7 ms in DOA2U, so about two frames of rollback fit beside
 the live frame in a 60 Hz frame. The room suggests an input delay of half
-the round trip, which leaves rollback for jitter.
+the round trip, which leaves rollback for jitter. Frame sync spends its wait
+a quarter frame at a time over the frames that follow
+(`RECOMP_NETPLAY_SLEW_FRAMES`), so it never holds one whole frame, and waits
+that many frames longer before checking again.
 
 Shorter hitches in a live round are logged once per second when the second
 had one: the time this side waited for the other player's pads after its

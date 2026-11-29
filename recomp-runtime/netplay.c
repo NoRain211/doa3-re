@@ -986,9 +986,11 @@ uint32_t recomp_netplay_wait_frames(RecompNetplay *net, int32_t advantage)
     /* Half the averaged difference, rounded to the nearest frame. */
     const int64_t wait = (difference + N) / (2 * N);
     if (wait <= 0) return 0u;
-    /* The peer needs a round trip to report the new advantage. */
-    net->cooldown = RECOMP_NETPLAY_SYNC_FRAMES;
-    return wait > RECOMP_ROLLBACK_WINDOW ? RECOMP_ROLLBACK_WINDOW : (uint32_t)wait;
+    const uint32_t frames = wait > RECOMP_ROLLBACK_WINDOW ? RECOMP_ROLLBACK_WINDOW : (uint32_t)wait;
+    /* The wait is spread over the frames that follow, and the peer then needs
+       a round trip to report the new advantage. */
+    net->cooldown = RECOMP_NETPLAY_SYNC_FRAMES + frames * RECOMP_NETPLAY_SLEW_FRAMES;
+    return frames;
 }
 
 void recomp_netplay_add_check(RecompNetplay *net, uint32_t frame, uint64_t hash)

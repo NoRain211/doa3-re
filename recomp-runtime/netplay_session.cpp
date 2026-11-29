@@ -65,6 +65,7 @@ struct RollbackRun {
     std::uint32_t rollbacks = 0u, replayed = 0u, waited = 0u, saves = 0u;
     std::uint32_t wait = 0u, paced = UINT32_MAX; // frame sync's next wait; last frame paced
     std::chrono::steady_clock::time_point next_frame{};
+    std::chrono::steady_clock::duration slew{}; // frame sync's wait not yet added to the grid
     // Measured once per new frame and repeated while stalled, so a stall's
     // inflated advantage never reaches the peer's frame sync.
     std::int32_t advantage = 0;
@@ -428,8 +429,12 @@ static void scheduleFrame()
     const steady_clock::time_point now = steady_clock::now();
     // Late frames may catch up by the two the presenter queues.
     rollback.next_frame = std::max(rollback.next_frame + interval, now - 2 * interval);
-    if (rollback.wait != 0u) rollback.next_frame = std::max(rollback.next_frame, now) + rollback.wait * interval;
+    // A wait is spread over the next frames, so it never shows as a held frame.
+    rollback.slew += rollback.wait * interval;
     rollback.wait = 0u;
+    const steady_clock::duration step = std::min(rollback.slew, interval / RECOMP_NETPLAY_SLEW_FRAMES);
+    if (step != steady_clock::duration::zero()) rollback.next_frame = std::max(rollback.next_frame, now) + step;
+    rollback.slew -= step;
 }
 
 /* In live rounds, a second with a visible hitch gets one log line that says
