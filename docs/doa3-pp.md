@@ -1,4 +1,4 @@
-# DOA3++ 1.46a
+# DOA3++ 1.49
 
 DOA3++ is a fan mod of Japan 3.1. Its `default.xbe` keeps Japan's section
 layout and XDK 4134 libraries, so the port builds it from the Japan recipe and
@@ -20,7 +20,7 @@ bindings. The user supplies the modded disc folder (or an ISO of it).
   and the mod costume packs go to `TDATA/54430000`.
 - The mod does not update the section digests. A build with
   `-DRECOMP_DOA3_PP=ON` defines `RECOMP_DOA3_PP_BINDINGS`, and that build's
-  runner checks the whole `default.xbe` against the v1.46a SHA-256 instead
+  runner checks the whole `default.xbe` against the v1.49 SHA-256 instead
   of the section digests. It refuses any other XBE, including Japan 3.1.
 
 ## Build
@@ -33,6 +33,11 @@ and the runner goes to `build/recomp-program-pp`. Netplay matches only other
 DOA3++ builds, because the build ID includes the program manifest.
 
 ## Runs
+
+These runs are from 1.46a. 1.49 changes no `.text` bytes and not the
+routine at 0x002355E0 (only `.rdata`, `.data`, the title image and the
+certificate's version), so it lifts to the same program as 1.46a; it has been
+built but not yet played.
 
 Windows, D3D11, with scripted START and A presses. On first boot the game
 copies its main data archive to the Z: cache while the opening movie plays. Later
