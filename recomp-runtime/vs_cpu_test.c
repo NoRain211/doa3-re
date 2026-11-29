@@ -75,6 +75,8 @@ int main(void)
     if (recomp_fast_ram == NULL) return 1;
     recomp_runtime.registers.esi = MENU;
 
+    expect("usa addresses", recomp_vs_cpu_available());
+
     /* The slot: Versus opens with one pad. */
     *u(PADS) = 1u;
     recomp_vs_cpu_slots(slots);

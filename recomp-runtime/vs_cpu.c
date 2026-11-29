@@ -73,9 +73,18 @@ static uint8_t byte_at(uint32_t address) { return *recomp_memory(address, 1u); }
 static uint16_t word_at(uint32_t address) { uint16_t v; memcpy(&v, recomp_memory(address, 2u), 2u); return v; }
 static void set_byte(uint32_t address, uint8_t v) { *recomp_memory(address, 1u) = v; }
 
-/* The hooks run on USA only: an address not found for this build is 0, and
-   the hooks pass straight through to the game there. */
-bool recomp_vs_cpu_available(void) { return PICKS != 0u; }
+/* An address not found for this build is 0. The hooks need every one, so
+   with any missing (Japan and Europe today) they pass straight through. */
+bool recomp_vs_cpu_available(void)
+{
+    static const uint32_t addresses[] = {
+        SLOTS, PADS, GAME_MODE, BATTLE_MODE, PLAYERS, DIFFICULTY, STORY_DIFFICULTY,
+        PICKS, COSTUMES, FIGHTER, REMATCH, MENU_STATE, SIDE_MODES, OWNER,
+    };
+    for (size_t i = 0u; i < sizeof addresses / sizeof addresses[0]; ++i)
+        if (addresses[i] == 0u) return false;
+    return true;
+}
 
 static unsigned pads(void)
 {
