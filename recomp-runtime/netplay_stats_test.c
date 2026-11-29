@@ -142,11 +142,17 @@ int main(void)
     s.window = 4u;
     s.blocked_ms = 0.0;
 
+    /* A rewind first seen on a second's boundary counts in the new second. */
+    s.rewinds = 6u;
+    s.rewound = 3u;
+    recomp_netplay_stats_frame(&meter, &s, 3600.0);
+    expect("a rewind on the boundary is kept", strcmp(meter.line[2], "ROLLBACK 3/3") == 0);
+
     /* A new session of the same boot starts clean, even with a rewind count that matches the old one. */
     s.session = 2u;
     s.rewinds = 5u;
     s.rewound = 0u;
-    recomp_netplay_stats_frame(&meter, &s, 2800.0);
+    recomp_netplay_stats_frame(&meter, &s, 3700.0);
     expect("a new session clears the meter", meter.last == 0u && meter.most == 0u && meter.seen == 5u);
 
     /* NETWORK DISPLAY off and "ping": nothing here even in a session. */
