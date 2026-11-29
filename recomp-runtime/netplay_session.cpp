@@ -11,6 +11,7 @@
 #include "netplay_menu.h"
 #include "netplay_profile.h"
 #include "netplay_settings.h"
+#include "netplay_stats.h"
 #include "overlay.h"
 #include "replay.h"
 #include "rollback.h"
@@ -63,6 +64,8 @@ struct RollbackRun {
     std::uint32_t start = 0u, stop = UINT32_MAX, lag = 4u, delay = 0u, player = 0u;
     std::uint32_t frontier = 0u; // first session frame never run
     std::uint32_t rollbacks = 0u, replayed = 0u, waited = 0u, saves = 0u;
+    // The frames the newest rewind ran again, for the stats readout.
+    std::uint32_t lastRewind = 0u;
     std::uint32_t wait = 0u, paced = UINT32_MAX; // frame sync's next wait; last frame paced
     std::chrono::steady_clock::time_point next_frame{};
     // Measured once per new frame and repeated while stalled, so a stall's
@@ -93,8 +96,6 @@ struct RollbackRun {
     // The network display and the fight's names, host first (drawSessionOverlay).
     int networkDisplay = 0;
     std::string fightNames[2];
-    std::uint32_t rewindDepth = 0u;
-    std::chrono::steady_clock::time_point rewoundAt{};
     // The live-round second measureHitch is adding up, and when the last frontier wait ended.
     std::chrono::steady_clock::time_point hitchSince{}, frameLeft{};
     std::uint32_t hitchFrom = 0u, heldBack = 0u;
@@ -108,6 +109,10 @@ struct RollbackRun {
     double lateMs = 0.0, blockedMs = 0.0;
 };
 static RollbackRun rollback;
+// Sessions this boot has started. A room's next session reboots the game behind a
+// panel instead of presenting a frame, so this stays above rollback's reset and a
+// new session's meter starts clean (netplay_stats.h).
+static std::uint32_t sessionCount;
 // After a room session the game boots offline again and port 0 walks back to the Versus menu.
 static bool backToVersus;
 static RecompInputGamepad backPad;
@@ -618,30 +623,46 @@ static void drawFightNames()
     }
 }
 
-/* On each shown frame: the fight's names, and the corner display from
-   netplay.txt: ping, or also the input delay, the deepest rewind of the last
-   second and how many frames this side runs ahead of the other. */
+/* On each shown frame: the fight's names, and NETPLAY SETTINGS' NETWORK DISPLAY
+   readout in the corner: "ping" is the round trip alone, "full" is
+   netplay_stats.c's four lines. Both are host output only, so the two sides may
+   differ. */
 static void drawSessionOverlay(const RecompD3dPresenterTarget *target)
 {
     const bool names = !rollback.fightNames[0].empty() && recomp_game_fight_shown();
+    // Full: the meter samples the session every shown frame, on or off, and submits the panel with its own draw.
+    if (rollback.networkDisplay >= 2) recomp_netplay_stats_overlay(target);
     if (names) drawFightNames();
-    if (rollback.networkDisplay == 0) {
+    if (rollback.networkDisplay != 1) {
         if (names) recomp_overlay_submit(target, recomp_overlay_display_aspect());
         return;
     }
     const RecompNetplay &net = rollback.net;
     std::string text = "PING " + (net.rtt_known ? std::to_string(net.rtt_ms) + " MS" : std::string("--"));
-    if (rollback.networkDisplay == 2) {
-        const bool recent = std::chrono::steady_clock::now() - rollback.rewoundAt < std::chrono::seconds(1);
-        text += "  DELAY " + std::to_string(rollback.delay) + "  ROLLBACK " +
-            std::to_string(recent ? rollback.rewindDepth : 0u) + "F  AHEAD " + std::to_string(rollback.advantage) + 'F';
-    }
     const std::uint32_t color = !net.rtt_known || net.rtt_ms < 80u ? 0xff60e080u
         : net.rtt_ms < 150u ? 0xffffd040u : 0xffff5050u;
     const float width = recomp_overlay_text_width(text.c_str(), 2.0f);
     recomp_overlay_rect(628.0f - width - 12.0f, 446.0f, width + 12.0f, 24.0f, 0xa0000000u);
     recomp_overlay_text(628.0f - width - 6.0f, 451.0f, 2.0f, color, text.c_str());
     recomp_overlay_submit(target, recomp_overlay_display_aspect());
+}
+
+/* netplay_stats.h: the numbers the corner readout shows. Everything here is a
+   read of the session; the readout itself runs on the presenting thread at a
+   Swap, the same thread that drives these values. */
+bool recomp_netplay_session_stats(RecompNetplayStatsSample *sample)
+{
+    *sample = RecompNetplayStatsSample{};
+    sample->active = rollback.active;
+    sample->loopback = rollback.mode == RollbackMode::Loopback;
+    sample->ping_known = rollback.net.rtt_known;
+    sample->ping_ms = rollback.net.rtt_ms;
+    sample->session = sessionCount;
+    sample->window = rollback.session.window;
+    sample->rewinds = rollback.rollbacks;
+    sample->rewound = rollback.lastRewind;
+    sample->blocked_ms = rollback.blockedMs;
+    return sample->active;
 }
 
 static void onRollbackFrame(std::uint32_t swap)
@@ -653,6 +674,8 @@ static void onRollbackFrame(std::uint32_t swap)
         if (rollback.lobby) s.window = 0u;
         if (!recomp_rollback_ring_init(RECOMP_ROLLBACK_WINDOW)) recomp_stop(4, "rollback:ring");
         rollback.active = true;
+        rollback.lastRewind = 0u;
+        ++sessionCount;
         rollback.started = std::chrono::steady_clock::now();
         if (const char *flip = std::getenv("RECOMP_ROLLBACK_FLIP"); flip != nullptr)
             rollback.flip = static_cast<std::uint32_t>(std::strtoul(flip, nullptr, 10));
@@ -693,11 +716,7 @@ static void onRollbackFrame(std::uint32_t swap)
                 std::chrono::steady_clock::now() - rollback.rerunFrom).count();
             ++rollback.rollbacks;
             rollback.replayed += rollback.frontier - target;
-            const auto now = std::chrono::steady_clock::now();
-            const std::uint32_t depth = rollback.frontier - target;
-            const bool recent = now - rollback.rewoundAt < std::chrono::seconds(1);
-            rollback.rewindDepth = recent ? std::max(rollback.rewindDepth, depth) : depth;
-            rollback.rewoundAt = now;
+            rollback.lastRewind = rollback.frontier - target;
         } else if (s.frame == rollback.stop) {
             finishRollback();
             return;
@@ -1028,9 +1047,14 @@ void recomp_netplay_session_install(bool synctest)
     // The walks to Versus run unseen and unheard behind the last notice or the room.
     applyMuting(rollback.landOnVersus, backToVersus);
     const std::filesystem::path storage = host.disc / ".recomp-storage";
-    if (rollback.lobby && rollback.mode == RollbackMode::Udp) {
+    // A session's corner readout, as NETPLAY SETTINGS' NETWORK DISPLAY row chooses it:
+    // a connected session shows what the row saved, and any session shows the stats
+    // panel at "full". A replay is not a session, so it draws none.
+    if (enabled && rollback.mode != RollbackMode::Replay) {
         rollback.networkDisplay = recomp_netplay_menu_display(storage);
-        recomp_d3d_overlay_hooks[RECOMP_D3D_OVERLAY_NETPLAY] = drawSessionOverlay;
+        recomp_netplay_stats_set_enabled(rollback.networkDisplay >= 2);
+        if (rollback.lobby || rollback.networkDisplay >= 2)
+            recomp_d3d_overlay_hooks[RECOMP_D3D_OVERLAY_NETPLAY] = drawSessionOverlay;
     } else if (!enabled && !synctest) {
         // DOA3 has no profile names; NETPLAY SETTINGS' NAME names the player.
         recomp_netplay_menu_install(storage, host.digest, [] { return std::string(); });

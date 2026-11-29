@@ -164,6 +164,43 @@ DirectSound, the soundtrack, CRI, the D3D models (the presenter and its
 window stay), threads, fibers, kernel memory, interrupts, video, the heap,
 input, the clock, the boot fast-forward and the Analog Button fix.
 
+## Netplay stats
+
+NETPLAY SETTINGS' **NETWORK DISPLAY** row, in the Versus menu, picks the
+corner readout of a session: **off**, **ping**, or **full**. At **full** it
+draws four lines over every presented frame of a session
+(`recomp-runtime/netplay_stats.c`):
+
+- `PING`: the transport's pad round trip (`rtt_ms`, `--` until a sample
+  exists and in a Loopback run, which has no peer): the time from stamping a
+  pad to the other side's ack of it. The ack rides the other side's next
+  packet, so the figure is the network plus up to one of its frames, and it
+  keeps its last value while a wait goes on, since no new pad is stamped. It
+  reads higher than an ICMP ping and does not measure a stall.
+- `WINDOW n F`: the frames this side may run ahead of the other's pads
+  (`session.window`, at most `RECOMP_ROLLBACK_WINDOW`), or `LOCKSTEP` while
+  the window is closed (menus and the frames around a live round). A Loopback
+  run shows its full window; its generated peer's lateness is
+  `RECOMP_ROLLBACK_LAG`.
+- `ROLLBACK last/most`: the frames the newest rewind ran again, and the most
+  any rewind ran again in the last second.
+- `NET OK`, `NET STALL` or `NET TEST` (Loopback). `NET STALL` shows for a
+  second after a frame waited 17 ms or more for the other player's pads in a
+  rollback window: the other side is more than the window behind, and the
+  player saw a hitch. Lockstep frames wait for the other side by design and
+  never count. A wait of a second or more shows the session's own waiting
+  panel, not this one, and an opponent who left ends the session and hides it.
+
+The runner samples it at every Swap, whether the row is on or not, so a
+session that starts with it on shows that session's numbers from its first
+frame, never the last one's, and a session that ends clears it. A connected
+session follows the row's three values; a `RECOMP_ROLLBACK` run, which has no
+room, draws nothing below **full**. It draws the runtime's overlay text and
+reads the session's own counters; it writes no guest memory, input record or
+desync hash, so it is safe online and the two players may see different
+numbers. A replay plays a recording back and draws none. The input delay the
+room picked is in NETPLAY SETTINGS and is not part of the readout.
+
 ## Results
 
 All on one machine, each runner in its own hardlinked play folder, from the
