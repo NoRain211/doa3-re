@@ -286,6 +286,16 @@ RecompD3dPresenterError recomp_d3d_presenter_release_memory(
    (vsync) remains for windowed tests. */
 void recomp_d3d_presenter_set_immediate_present(bool enabled);
 
+/* Asks for the display mode: 0 is a window, 1 borderless over the window's
+   monitor, 2 exclusive fullscreen at that monitor's mode; any other value is
+   borderless. Callable at any time: a request made before the window exists is
+   applied when it is made, and one made while the game runs after the next
+   presented frame. Until it is first called, RECOMP_D3D_DISPLAY_MODE or the
+   window's own startup rule decides. F11 and Alt+Enter toggle a window with
+   the chosen fullscreen kind, which changes nothing here: only the saved
+   setting does. */
+void recomp_d3d_presenter_set_display_mode(unsigned mode);
+
 /* Observation only: reports which guest texture formats draws actually
    sampled, and which ones a draw asked for but the presenter could not
    upload. Bind counts alone cannot answer that. */
