@@ -955,6 +955,31 @@ static bool testSampleActiveTargetDeclines()
     return passed;
 }
 
+// RECOMP_D3D_HDR gates the scRGB present. A window without HDR on (headless
+// here) must keep the SDR swapchain and present with the flag either way.
+static bool testHdrSetting()
+{
+    RecompD3dPresenter *presenter = nullptr;
+    setenv("RECOMP_D3D_HDR", "0", 1);
+    bool passed = expect("create hdr off", recomp_d3d_presenter_create(&kTestConfig, &presenter));
+    for (uint32_t i = 1u; passed && i <= 3u; ++i) {
+        passed &= expect("hdr off tick", tick(presenter, i));
+    }
+    passed &= expect("destroy hdr off", recomp_d3d_presenter_destroy(&presenter));
+
+    setenv("RECOMP_D3D_HDR", "1", 1);
+    passed &= expect("create hdr on", recomp_d3d_presenter_create(&kTestConfig, &presenter));
+    for (uint32_t i = 1u; passed && i <= 3u; ++i) {
+        passed &= expect("hdr on tick", tick(presenter, i));
+    }
+    passed &= expect("destroy hdr on", recomp_d3d_presenter_destroy(&presenter));
+    unsetenv("RECOMP_D3D_HDR");
+    if (passed) {
+        std::puts("PASS testHdrSetting");
+    }
+    return passed;
+}
+
 int main()
 {
     // Run tests headless so no windows pop up during CI / test runs
@@ -976,7 +1001,7 @@ int main()
         !testWaterScene("0") || !testWaterScene("4") || !testFog() || !testMsaa() || !testClose() ||
         !testReleaseTargets() || !testReplaceQueuedTexture() || !testGamma() || !testShapeChange("2") ||
         !testShapeChange("1") || !testPresentDownscale() ||
-        !testBudgetDeclinesDraw() || !testSampleActiveTargetDeclines()) {
+        !testBudgetDeclinesDraw() || !testSampleActiveTargetDeclines() || !testHdrSetting()) {
         std::fprintf(stderr, "SDL_GPU presenter tests failed!\n");
         return 1;
     }
