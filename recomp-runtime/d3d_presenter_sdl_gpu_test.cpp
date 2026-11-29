@@ -859,7 +859,7 @@ static bool testSharpen(bool ramp)
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::error_code ignored;
     std::filesystem::create_directories(folder, ignored);
-    setenv("RECOMP_SCREENSHOT_DIR", folder.c_str(), 1);
+    setenv("RECOMP_SCREENSHOT_DIR", folder.string().c_str(), 1);
     setenv("RECOMP_D3D_SHARPEN", "1", 1);
     RecompD3dPresenter *presenter = nullptr;
     bool passed = expect("create sharpen", recomp_d3d_presenter_create(&kTestConfig, &presenter));
