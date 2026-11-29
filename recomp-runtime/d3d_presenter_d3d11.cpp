@@ -4166,19 +4166,10 @@ RecompD3dPresenterError submitPresent(
         (static_cast<UINT>(client.right) != chain.BufferDesc.Width ||
             static_cast<UINT>(client.bottom) != chain.BufferDesc.Height ||
             presenter->present_target_view == nullptr)) {
-        presenter->context->ClearState();
-        releaseCom(presenter->present_target_view);
-        presenter->context->Flush();
         chain.BufferDesc.Width = static_cast<UINT>(client.right);
         chain.BufferDesc.Height = static_cast<UINT>(client.bottom);
-        ID3D11Texture2D *back_buffer = nullptr;
-        const bool resized = SUCCEEDED(presenter->swap_chain->ResizeBuffers(0u,
-                chain.BufferDesc.Width, chain.BufferDesc.Height, DXGI_FORMAT_UNKNOWN, chain.Flags)) &&
-            SUCCEEDED(presenter->swap_chain->GetBuffer(0u, IID_PPV_ARGS(&back_buffer))) &&
-            SUCCEEDED(presenter->device->CreateRenderTargetView(
-                back_buffer, nullptr, &presenter->present_target_view));
-        releaseCom(back_buffer);
-        if (!resized) return RECOMP_D3D_PRESENTER_HOST_FAILURE;
+        if (!resizeSwapChain(presenter, chain.BufferDesc.Width, chain.BufferDesc.Height))
+            return RECOMP_D3D_PRESENTER_HOST_FAILURE;
     }
     if (presenter->present_target_view == nullptr) return RECOMP_D3D_PRESENTER_HOST_FAILURE;
     /* A picture of another size or aspect than the window's back buffer is
