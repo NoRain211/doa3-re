@@ -182,8 +182,8 @@ set(RECOMP_PROGRAM_MANIFEST_SHA256 "" CACHE STRING
 option(RECOMP_DOA3_JP "The lifted XBE is Japan 3.1 (D3D8 4134)" OFF)
 # Europe 3.2 is XDK 4134 too: it takes the Japan bindings at Europe addresses.
 option(RECOMP_DOA3_EUR "The lifted XBE is Europe 3.2 (D3D8 4134)" OFF)
-# DOA3++ 1.46a is a mod of the Japan XBE: the Japan bindings plus doa3_pp.c.
-option(RECOMP_DOA3_PP "The lifted XBE is DOA3++ 1.46a (Japan 3.1 mod)" OFF)
+# DOA3++ 1.49 is a mod of the Japan XBE: the Japan bindings plus doa3_pp.c.
+option(RECOMP_DOA3_PP "The lifted XBE is DOA3++ 1.49 (Japan 3.1 mod)" OFF)
 if(RECOMP_DOA3_PP)
     set(RECOMP_DOA3_JP ON)
 endif()

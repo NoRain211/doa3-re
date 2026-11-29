@@ -1,4 +1,4 @@
-/* DOA3++ 1.46a, a mod of the Japan 3.1 XBE, writes one routine over a debug
+/* DOA3++ 1.49, a mod of the Japan 3.1 XBE, writes one routine over a debug
    path string in .rdata and calls it from 0x000A9301, where Japan 3.1 clears
    the fighter's word at 0x009B2858. The lifter takes .rdata as data, so the
    routine is written here: a fighter in action 0x423E or 0x4241 keeps half

@@ -521,10 +521,10 @@ bool mapXbe(
     }
 #ifdef RECOMP_DOA3_PP_BINDINGS
     // DOA3++ patches .text, .rdata and .data but keeps the retail section
-    // digests, so the whole file must be the v1.46a XBE this program was
+    // digests, so the whole file must be the v1.49 XBE this program was
     // lifted from (tools/build_game.py VERSIONS).
-    if (metadata.fileSha256 != "efcdec5eb29d13974e9e4251574b41cbab06dde2b5d091dc3a6d9d3d6b58c030") {
-        error = "default.xbe is not DOA3++ 1.46a; build again from that disc";
+    if (metadata.fileSha256 != "18684a439c6ced33f9e84b3647f7d7d5321595b209381b8080c6f228e4f89b60") {
+        error = "default.xbe is not DOA3++ 1.49; build again from that disc";
         return false;
     }
 #endif

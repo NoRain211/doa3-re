@@ -21,7 +21,7 @@
 > [!IMPORTANT]
 > This project ships **no game files**. You need your own legally obtained copy
 > of the Xbox game: the **Japan 3.1** disc, the main build, the USA 3.0
-> disc, the Europe 3.2 disc (in bring-up) or the DOA3++ 1.46a mod of the
+> disc, the Europe 3.2 disc (in bring-up) or the DOA3++ 1.49 mod of the
 > Japan disc. It is not affiliated with or
 > endorsed by the game's rights holders.
 
@@ -56,7 +56,7 @@ and costumes; the USA 3.0 disc still builds, and the Europe 3.2 disc (XDK
 the launcher tell them apart by `default.xbe`, keep each in its own extraction
 and play folder (so saves never mix), and the launcher shows which one is
 installed. Japan specifics are in [Japan 3.1](docs/doa3-jp-test.md), Europe's
-in [Europe 3.2](docs/doa3-eur-test.md). The DOA3++ 1.46a mod folder builds
+in [Europe 3.2](docs/doa3-eur-test.md). The DOA3++ 1.49 mod folder builds
 too, from the Japan bindings; see [DOA3++](docs/doa3-pp.md).
 
 | Area | State |
@@ -197,7 +197,7 @@ To uninstall, delete the folder; free camera screenshots stay in
 
 ### DOA3++
 
-The port also builds the DOA3++ 1.46a fan mod of the Japan disc. You need the
+The port also builds the DOA3++ 1.49 fan mod of the Japan disc. You need the
 mod already applied: its game folder, or an ISO of it. The build does not
 patch a Japan disc, and other DOA3++ versions are refused.
 
@@ -210,7 +210,7 @@ patch a Japan disc, and other DOA3++ versions are refused.
    `private/play-disc-pp`, and puts the mod costumes in its own save folder
    (`TDATA/54430000`). Files on another drive are copied (about 4.4 GB with
    movies).
-3. On the **GAME** page, set **Version** to DOA3++ 1.46a and select
+3. On the **GAME** page, set **Version** to DOA3++ 1.49 and select
    **START GAME**.
 
 The first boot spends about two minutes filling the game's cache behind the
