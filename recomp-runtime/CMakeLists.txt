@@ -684,7 +684,6 @@ if(RECOMP_PROGRAM_DIR)
         stop_report.c
         runner.cpp
         runner_boot.cpp
-        controller_settings.cpp
         program_adapters.c
         guest_heap.c
         ${RECOMP_PROGRAM_FORWARDS}
@@ -1179,9 +1178,6 @@ endforeach()
     add_test(NAME recomp-runtime-stop-report
         COMMAND "${CMAKE_COMMAND}" -P "${_stop_report_check}")
 endif()
-
-add_executable(recomp_controller_settings_test controller_settings.cpp controller_settings_test.cpp)
-add_test(NAME recomp-runtime-controller-settings COMMAND recomp_controller_settings_test)
 
 add_executable(recomp_guest_heap_test guest_heap.c guest_heap_test.c)
 add_test(NAME recomp-runtime-guest-heap COMMAND recomp_guest_heap_test)
