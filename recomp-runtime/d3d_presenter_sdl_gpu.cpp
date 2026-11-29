@@ -3530,6 +3530,16 @@ RecompD3dPresenterError recomp_d3d_presenter_submit(
             SDL_GPUTexture *window_image = swapchain_tex;
             if (window_image && hdrActive(presenter) && swap_w > 0 && swap_h > 0)
                 window_image = hdrImage(presenter, swap_w, swap_h);
+            if (swapchain_tex && !window_image) {
+                // No scRGB image this frame: show black, not an unwritten swapchain image.
+                SDL_GPUColorTargetInfo black{};
+                black.texture = swapchain_tex;
+                black.clear_color.a = 1.0f;
+                black.load_op = SDL_GPU_LOADOP_CLEAR;
+                black.store_op = SDL_GPU_STOREOP_STORE;
+                if (SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(cmdbuf, &black, 1, nullptr))
+                    SDL_EndGPURenderPass(pass);
+            }
             if (swapchain_tex && window_image && swap_w > 0 && swap_h > 0) {
                 SDL_GPUBlitInfo blit{};
                 blit.destination.texture = window_image;

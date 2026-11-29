@@ -83,10 +83,10 @@ bool createHdrPipeline(RecompD3dPresenter *presenter)
 void updateHdr(RecompD3dPresenter *presenter)
 {
     presenter->hdr.changed = false;
-    if (!presenter->hdr.allowed) return;
+    if (!presenter->hdr.allowed && presenter->hdr.composition == SDL_GPU_SWAPCHAINCOMPOSITION_SDR) return;
     const SDL_PropertiesID properties = SDL_GetWindowProperties(presenter->window);
     presenter->hdr.white = SDL_GetFloatProperty(properties, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f);
-    const bool wanted = SDL_GetBooleanProperty(properties, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false) &&
+    const bool wanted = presenter->hdr.allowed && SDL_GetBooleanProperty(properties, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false) &&
         SDL_WindowSupportsGPUSwapchainComposition(presenter->device, presenter->window,
             SDL_GPU_SWAPCHAINCOMPOSITION_HDR_EXTENDED_LINEAR) &&
         (presenter->hdr.pipeline != nullptr || createHdrPipeline(presenter));
@@ -136,6 +136,9 @@ SDL_GPUTexture *hdrImage(RecompD3dPresenter *presenter, uint32_t width, uint32_t
     presenter->hdr.image_height = height;
     if (presenter->hdr.image == nullptr) {
         std::fprintf(stderr, "recomp d3d presenter: scRGB image unavailable: %s\n", SDL_GetError());
+        // The next present goes back to SDR instead of failing every frame.
+        presenter->hdr.allowed = false;
+        presenter->hdr.changed = true;
     }
     return presenter->hdr.image;
 }
