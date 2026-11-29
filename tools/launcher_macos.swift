@@ -161,6 +161,11 @@ final class LauncherView: NSView {
                    samples.firstIndex(of: intSetting("msaa", 1)) ?? 0)
     let screen = Row("Screen", "Wider 3D view. The HUD and menus stay 4:3", screens,
                      screens.firstIndex(of: screenSetting()) ?? 3)
+    static let displayModes = ["auto", "windowed", "borderless", "fullscreen"]
+    let displayMode = Row("Display Mode",
+                          "A window, borderless, or exclusive fullscreen. Auto keeps the window's own rule",
+                          ["Auto", "Windowed", "Borderless", "Fullscreen"],
+                          Self.displayModes.firstIndex(of: settings["display_mode"] as? String ?? "auto") ?? 0)
     let volume = Row("Volume", "Sets the master volume", volumes.map { $0 == 0 ? "Mute" : "\($0)%" },
                      volumes.firstIndex(of: intSetting("volume", 100)) ?? 0)
     let freeCamera = Row("Free Camera", "F1, \u{60} or a right-stick click flies the camera; P freezes the game",
@@ -181,8 +186,8 @@ final class LauncherView: NSView {
     lazy var pages = [
         Page(name: "GAME", info: "Starts the game, or builds it from your own DOA3 disc",
              rows: [playRow, versionRow, chooseGame, movies, buildRow]),
-        Page(name: "VIDEO", info: "Sets resolution, anti-aliasing and screen shape",
-             rows: [resolution, msaa, screen]),
+        Page(name: "VIDEO", info: "Sets resolution, anti-aliasing, screen shape and display mode",
+             rows: [resolution, msaa, screen, displayMode]),
         Page(name: "AUDIO", info: "Sets the master volume", rows: [volume]),
         Page(name: "GAMEPLAY", info: "Chooses the free camera and the DOAXBV swimsuits",
              rows: [freeCamera, swimsuits, startFavorite, disc]),
@@ -438,6 +443,7 @@ final class LauncherView: NSView {
             "smaa": false,
             "volume": volumes[volume.index],
             "screen": screen.index == 3 ? ultrawideShape() : screens[screen.index],
+            "display_mode": LauncherView.displayModes[displayMode.index],
             "free_camera": freeCamera.index == 1,
             "check_updates": checkAtStart.index == 1,
             // Without an installed version the saved pick stays.

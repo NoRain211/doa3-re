@@ -252,6 +252,9 @@ static class Game
         env["RECOMP_D3D_SMAA"] = Bool(settings, "smaa", false) ? "1" : "0";
         string shape = ScreenShape(settings);
         env["RECOMP_D3D_WIDESCREEN"] = shape == "4:3" ? "0" : shape;
+        string displayMode = Str(settings, "display_mode", "auto");
+        if (displayMode == "auto") env.Remove("RECOMP_D3D_DISPLAY_MODE");
+        else env["RECOMP_D3D_DISPLAY_MODE"] = displayMode;
         env["RECOMP_FREE_CAMERA"] = Bool(settings, "free_camera", false) ? "1" : "0";
         env["RECOMP_AUDIO_GAIN"] = (Int(settings, "volume", 100) / 100.0).ToString(CultureInfo.InvariantCulture);
         if (Bool(settings, "swimsuits", true)) SwimsuitEnv(env, settings);
@@ -363,6 +366,7 @@ partial class LauncherForm : Form
     static readonly int[] Heights = { 480, 720, 1080, 1440, 2160 };
     static readonly int[] Samples = { 1, 2, 4, 8 };
     static readonly string[] Screens = { "4:3", "16:9", "16:10", "Ultrawide" };
+    static readonly string[] DisplayModes = { "auto", "windowed", "borderless", "fullscreen" };
     static readonly int[] Volumes = { 0, 25, 50, 75, 100 };
     // GAME's rows: Start Game, Version, DOA3 Disc, Movies, Build.
     const int GamePage = 0, UpdatePage = 4, GameDiscRow = 2, GameBuildRow = 4;
@@ -371,7 +375,7 @@ partial class LauncherForm : Form
     const int W = 960, H = 540, TopH = 44, Side = 30, FadeY = 334;
     const int PanelW = 480, Inset = 20, TabY = TopH + 12, TabH = 26, ListY = TabY + TabH + 18, RowH = 36, InfoY = H - 64;
 
-    readonly Row resolution, msaa, smaa, screen, renderer, volume, freeCamera, swimsuits, startFavorite, chooseDisc, chooseGame, movies, chooseVersion, updateRow, checkAtStart;
+    readonly Row resolution, msaa, smaa, screen, displayModeRow, renderer, volume, freeCamera, swimsuits, startFavorite, chooseDisc, chooseGame, movies, chooseVersion, updateRow, checkAtStart;
     readonly Page[] pages;
     // The menu cursor picks a page, the row cursor a row on it; focus is on that row, or on the tabs when not inPage.
     int menu, row;
@@ -450,6 +454,9 @@ partial class LauncherForm : Form
         screen = new Row { Label = "Screen", Info = "Wider 3D view. The HUD and menus stay 4:3", Names = Screens,
             Index = savedScreen >= 0 ? savedScreen : 3 };
         savedShape = savedScreen >= 0 ? null : Game.ScreenShape(settings);
+        displayModeRow = new Row { Label = "Display Mode", Info = "A window, borderless, or exclusive fullscreen. Auto keeps the window's own rule",
+            Names = new[] { "Auto", "Windowed", "Borderless", "Fullscreen" },
+            Index = Math.Max(0, Array.IndexOf(DisplayModes, Game.Str(settings, "display_mode", "auto"))) };
         renderer = new Row { Label = "Renderer", Info = "Vulkan may stutter less on some GPUs. SMAA needs Direct3D 11",
             Names = new[] { "Direct3D 11", "Vulkan" }, Index = Game.Bool(settings, "vulkan", false) ? 1 : 0 };
         int savedVolume = Array.IndexOf(Volumes, Game.Int(settings, "volume", 100));
@@ -473,8 +480,8 @@ partial class LauncherForm : Form
         pages = new[] {
             new Page { Name = "GAME", Info = BuildStatus(), Rows = new[] {
                 new Row { Label = "Start Game", Info = PlayInfo(), Action = "play" }, chooseVersion, chooseGame, movies, buildRow } },
-            new Page { Name = "VIDEO", Info = "Sets resolution, anti-aliasing, screen shape and the renderer",
-                Rows = PageRows(resolution, msaa, smaa, screen, renderer) },
+            new Page { Name = "VIDEO", Info = "Sets resolution, anti-aliasing, screen shape, display mode and the renderer",
+                Rows = PageRows(resolution, msaa, smaa, screen, displayModeRow, renderer) },
             new Page { Name = "AUDIO", Info = "Sets the master volume", Rows = PageRows(volume) },
             new Page { Name = "GAMEPLAY", Info = "Chooses the free camera and the DOAXBV swimsuits",
                 Rows = PageRows(freeCamera, swimsuits, startFavorite, chooseDisc) },
@@ -558,6 +565,7 @@ partial class LauncherForm : Form
         return new Dictionary<string, object> {
             { "height", Heights[resolution.Index] }, { "msaa", Samples[msaa.Index] }, { "smaa", smaa.Index == 1 },
             { "screen", screen.Index == 3 ? Game.UltrawideShape() : Screens[screen.Index] },
+            { "display_mode", DisplayModes[displayModeRow.Index] },
             { "vulkan", renderer.Index == 1 },
             { "volume", Volumes[volume.Index] },
             { "free_camera", freeCamera.Index == 1 },
