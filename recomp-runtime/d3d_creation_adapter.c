@@ -34,10 +34,9 @@ enum {
        and this block at 0x0036ABA0 (Ghidra: 25 instructions, unpatched). Its
        declaration is the position/normal/UV0 layout attach_vertex_program
        validates, which draws as FVF 0x112. Japan 3.1's four creation sites
-       share 0x00299F40. Europe 3.2 is expected at +0x940 (the data range in
-       docs/doa3-eur-test.md, not measured for this block); the header and
-       end-bit check skips it if the guess is wrong. */
-    D3D_BOOT_PROGRAM = DOA3(0x0036aba0u, 0x00299f40u, 0x0029a880u),
+       share 0x00299F40; Europe 3.2 keeps it at 0x0029A950 (both found by the
+       same header and end-bit scan of their executables). */
+    D3D_BOOT_PROGRAM = DOA3(0x0036aba0u, 0x00299f40u, 0x0029a950u),
     D3D_BOOT_PROGRAM_COUNT = 25u,
     D3D_BOOT_PROGRAM_FVF = 0x112u,
 };
