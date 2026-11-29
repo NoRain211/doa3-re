@@ -955,6 +955,93 @@ static bool testSampleActiveTargetDeclines()
     return passed;
 }
 
+// The boot precompile builds each guest vertex program's draw shader, so the
+// program's first draw finds it and compiles nothing; a program the config
+// lacks compiles once.
+unsigned d3d_backend_draw_shader_count(RecompD3dPresenter *presenter);
+
+static void writeBootProgram(RecompD3dBootProgram &program)
+{
+    // Three instructions writing output positions, as testDraw's program does.
+    program.fvf = 0x112u;
+    program.count = 3u;
+    const unsigned attributes[] = {0, 0, 9}, outputs[] = {0, 3, 9};
+    for (unsigned i = 0; i < 3; ++i) {
+        program.tokens[i][1] = (1u << 21) | (attributes[i] << 9) | 0x1bu;
+        program.tokens[i][2] = (i == 1 ? 3u : 2u) << 26;
+        program.tokens[i][3] = (15u << 12) | (1u << 11) | (outputs[i] << 3) | (i == 2 ? 1u : 0u);
+    }
+    program.tokens[1][1] |= 109u << 13;
+}
+
+static bool testBootProgramShaders()
+{
+    RecompD3dBootProgram programs[1] = {};
+    writeBootProgram(programs[0]);
+    RecompD3dPresenterConfig config = kTestConfig;
+    config.programs = programs;
+    config.program_count = 1;
+    RecompD3dPresenter *presenter = nullptr;
+    if (!expect("create boot program", recomp_d3d_presenter_create(&config, &presenter))) {
+        return false;
+    }
+    // The presenter keeps its own copy: the test may discard this one now.
+    const unsigned boot = d3d_backend_draw_shader_count(presenter);
+    std::memset(programs, 0, sizeof programs);
+    bool passed = boot != 0u;
+    if (!passed) std::fprintf(stderr, "FAIL boot program built no shaders\n");
+
+    struct Vertex3D {
+        float x, y, z;
+        float nx, ny, nz;
+        float u, v;
+    };
+    const Vertex3D mesh_verts[] = {
+        {-1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f},
+        { 1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f},
+        {-1.0f,  1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f},
+        { 1.0f,  1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+    };
+    const uint16_t indices[] = {0, 1, 2, 3};
+    auto clear = clearCommand();
+    passed &= expect("boot program clear", recomp_d3d_presenter_submit(presenter, &clear));
+    RecompD3dPresenterCommand draw_cmd{};
+    draw_cmd.type = RECOMP_D3D_PRESENTER_COMMAND_DRAW;
+    auto &draw = draw_cmd.data.draw;
+    draw.primitive_type = RECOMP_D3D_PT_TRIANGLESTRIP;
+    draw.index_count = draw.vertex_count = 4;
+    draw.triangle_count = 2;
+    draw.vertex_stride = sizeof(Vertex3D);
+    draw.fvf = 0x112u;
+    draw.vertex_bytes = mesh_verts;
+    draw.index_bytes = indices;
+    draw.has_transform = true;
+    draw.blend.color_write_mask = 15;
+    draw.program_count = 3u;
+    RecompD3dBootProgram program = {};
+    writeBootProgram(program);
+    std::memcpy(draw.program, program.tokens, sizeof draw.program);
+    passed &= expect("boot program draw", recomp_d3d_presenter_submit(presenter, &draw_cmd));
+    const unsigned after = d3d_backend_draw_shader_count(presenter);
+    if (after != boot) std::fprintf(stderr, "FAIL boot program draw compiled %u shaders, had %u\n", after, boot);
+    passed &= after == boot;
+
+    // One constant register away, so the tokens hash differently.
+    draw.program[1][1] = (draw.program[1][1] & ~(0xffu << 13)) | (110u << 13);
+    passed &= expect("late program draw", recomp_d3d_presenter_submit(presenter, &draw_cmd));
+    const unsigned late = d3d_backend_draw_shader_count(presenter);
+    if (late != boot + 1u) std::fprintf(stderr, "FAIL late program compiled %u shaders, had %u\n", late, boot);
+    passed &= late == boot + 1u;
+
+    RecompD3dPresenterCommand present{};
+    present.type = RECOMP_D3D_PRESENTER_COMMAND_PRESENT;
+    present.data.present = {5u, 1u};
+    passed &= expect("boot program present", recomp_d3d_presenter_submit(presenter, &present));
+    passed &= expect("destroy boot program", recomp_d3d_presenter_destroy(&presenter));
+    if (passed) std::puts("PASS testBootProgramShaders");
+    return passed;
+}
+
 int main()
 {
     // Run tests headless so no windows pop up during CI / test runs
@@ -972,7 +1059,8 @@ int main()
 #endif
     recomp_d3d_presenter_set_immediate_present(false);
 
-    if (!testCreateAndTicks() || !testDraw() || !testReflectionTexgen() || !testWater() ||
+    if (!testCreateAndTicks() || !testDraw() || !testBootProgramShaders() ||
+        !testReflectionTexgen() || !testWater() ||
         !testWaterScene("0") || !testWaterScene("4") || !testFog() || !testMsaa() || !testClose() ||
         !testReleaseTargets() || !testReplaceQueuedTexture() || !testGamma() || !testShapeChange("2") ||
         !testShapeChange("1") || !testPresentDownscale() ||
