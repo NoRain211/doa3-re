@@ -4,6 +4,8 @@
 
 #include "runtime.h"
 
+#include <stdbool.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -12,6 +14,7 @@ extern "C" {
    vs_cpu.c; DOA3's front end is another layout, so the hooks differ.
    program_forwards.c wraps these game functions (USA addresses); each takes
    the original. */
+bool recomp_vs_cpu_available(void);                       /* the build has the hooks' addresses (USA) */
 void recomp_vs_cpu_slots(RecompFunction original);       /* 0x000cfce0: the menu's mode slots */
 void recomp_vs_cpu_battle_type(RecompFunction original); /* 0x000d1d40: the Normal/Tag screen's input */
 void recomp_vs_cpu_banner(RecompFunction original);      /* 0x000c9460: its help line and warning */

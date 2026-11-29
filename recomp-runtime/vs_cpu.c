@@ -73,6 +73,10 @@ static uint8_t byte_at(uint32_t address) { return *recomp_memory(address, 1u); }
 static uint16_t word_at(uint32_t address) { uint16_t v; memcpy(&v, recomp_memory(address, 2u), 2u); return v; }
 static void set_byte(uint32_t address, uint8_t v) { *recomp_memory(address, 1u) = v; }
 
+/* The hooks run on USA only: an address not found for this build is 0, and
+   the hooks pass straight through to the game there. */
+bool recomp_vs_cpu_available(void) { return PICKS != 0u; }
+
 static unsigned pads(void)
 {
     unsigned count = 0u;
@@ -89,6 +93,10 @@ static bool alone(uint32_t m)
 
 void recomp_vs_cpu_slots(RecompFunction original)
 {
+    if (!recomp_vs_cpu_available()) {
+        original();
+        return;
+    }
     original();
     *recomp_memory_u32(SLOTS + 4u * FRONTEND_VERSUS) = SLOT_OPEN;
     active = false;
@@ -97,6 +105,10 @@ void recomp_vs_cpu_slots(RecompFunction original)
 
 void recomp_vs_cpu_battle_type(RecompFunction original)
 {
+    if (!recomp_vs_cpu_available()) {
+        original();
+        return;
+    }
     const uint32_t m = menu_in_input();
     uint32_t *mode = recomp_memory_u32(m + MODE);
     const uint16_t before = word_at(m + SCREEN_STATE);
@@ -122,6 +134,10 @@ void recomp_vs_cpu_battle_type(RecompFunction original)
 /* The screen warns "two controllers" under Versus; Normal needs one now. */
 void recomp_vs_cpu_banner(RecompFunction original)
 {
+    if (!recomp_vs_cpu_available()) {
+        original();
+        return;
+    }
     const uint32_t m = menu_in_esi();
     uint32_t *mode = recomp_memory_u32(m + MODE);
     const bool shown = alone(m);
@@ -132,10 +148,14 @@ void recomp_vs_cpu_banner(RecompFunction original)
 
 void recomp_vs_cpu_handoff(RecompFunction original)
 {
+    if (!recomp_vs_cpu_available()) {
+        original();
+        return;
+    }
     const bool fight = active && byte_at(GAME_MODE) == GAME_SPARRING;
     original();
     /* A character select from the result menu hands off again, as Versus. */
-    if ((fight || fighting) && PICKS != 0u) {
+    if (fight || fighting) {
         memcpy(picks, recomp_memory(PICKS, PICK_BYTES), PICK_BYTES);
         memcpy(costumes, recomp_memory(COSTUMES, PICK_BYTES), PICK_BYTES);
     }
@@ -159,6 +179,10 @@ void recomp_vs_cpu_handoff(RecompFunction original)
    ending, so these run with Versus's 1. */
 void recomp_vs_cpu_versus(RecompFunction original)
 {
+    if (!recomp_vs_cpu_available()) {
+        original();
+        return;
+    }
     const bool versus = fighting && byte_at(PLAYERS) == 0u;
     if (versus) set_byte(PLAYERS, 1u);
     original();
@@ -171,7 +195,11 @@ void recomp_vs_cpu_versus(RecompFunction original)
    the hand-off's picks, as Versus's 1. */
 void recomp_vs_cpu_start(RecompFunction original)
 {
-    if (fighting && PICKS != 0u) {
+    if (!recomp_vs_cpu_available()) {
+        original();
+        return;
+    }
+    if (fighting) {
         memcpy(recomp_memory(PICKS, PICK_BYTES), picks, PICK_BYTES);
         memcpy(recomp_memory(COSTUMES, PICK_BYTES), costumes, PICK_BYTES);
         for (uint32_t side = 0u; side < 2u; ++side) {
@@ -189,7 +217,11 @@ void recomp_vs_cpu_start(RecompFunction original)
    side, and the match may have left the owner at the CPU's side. */
 void recomp_vs_cpu_rematch(RecompFunction original)
 {
-    const bool select = fighting && REMATCH != 0u && byte_at(REMATCH) == CHARACTER_SELECT;
+    if (!recomp_vs_cpu_available()) {
+        original();
+        return;
+    }
+    const bool select = fighting && byte_at(REMATCH) == CHARACTER_SELECT;
     original();
     if (!select) return;
     set_byte(OWNER, byte_at(FIGHTER - 1u) == 1u ? 0u : 1u);
