@@ -433,7 +433,9 @@ static void scheduleFrame()
     rollback.slew += rollback.wait * interval;
     rollback.wait = 0u;
     const steady_clock::duration step = std::min(rollback.slew, interval / RECOMP_NETPLAY_SLEW_FRAMES);
-    if (step != steady_clock::duration::zero()) rollback.next_frame = std::max(rollback.next_frame, now) + step;
+    // The step moves the grid, so a late frame keeps the catch-up it had; the
+    // wait adds up to exactly what frame sync asked for.
+    rollback.next_frame += step;
     rollback.slew -= step;
 }
 
