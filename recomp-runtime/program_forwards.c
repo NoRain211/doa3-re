@@ -12,6 +12,7 @@
 #include "cri_adxm_adapter.h"
 #include "free_camera_adapter.h"
 #include "menu_quit.h"
+#include "vs_cpu.h"
 
 #include <inttypes.h>
 
@@ -186,3 +187,27 @@ extern void sub_0006D140_gen(void);
 void sub_0006D140(void) { recomp_menu_quit_draw(sub_0006D140_gen); }
 extern void sub_000D0060_gen(void);
 void sub_000D0060(void) { recomp_menu_quit_update(sub_000D0060_gen); }
+
+/* Versus against the CPU with one controller (vs_cpu.c): the main menu's mode
+   slots (0x000CFCE0), the Normal/Tag screen's input (0x000D1D40) and help
+   (0x000C9460), the match hand-off (0x000CEB20), and the fight's start
+   (0x00077A30), stage label (0x00052C20), match end (0x000711F0) and round
+   end (0x00077FF0), and the result menu's choice (0x00082780). */
+extern void sub_000CFCE0_gen(void);
+void sub_000CFCE0(void) { recomp_vs_cpu_slots(sub_000CFCE0_gen); }
+extern void sub_000D1D40_gen(void);
+void sub_000D1D40(void) { recomp_vs_cpu_battle_type(sub_000D1D40_gen); }
+extern void sub_000C9460_gen(void);
+void sub_000C9460(void) { recomp_vs_cpu_banner(sub_000C9460_gen); }
+extern void sub_000CEB20_gen(void);
+void sub_000CEB20(void) { recomp_vs_cpu_handoff(sub_000CEB20_gen); }
+extern void sub_00052C20_gen(void);
+void sub_00052C20(void) { recomp_vs_cpu_versus(sub_00052C20_gen); }
+extern void sub_00077FF0_gen(void);
+void sub_00077FF0(void) { recomp_vs_cpu_versus(sub_00077FF0_gen); }
+extern void sub_00077A30_gen(void);
+void sub_00077A30(void) { recomp_vs_cpu_start(sub_00077A30_gen); }
+extern void sub_000711F0_gen(void);
+void sub_000711F0(void) { recomp_vs_cpu_versus(sub_000711F0_gen); }
+extern void sub_00082780_gen(void);
+void sub_00082780(void) { recomp_vs_cpu_rematch(sub_00082780_gen); }
