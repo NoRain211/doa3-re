@@ -22,6 +22,8 @@ enum {
     RECOMP_NETPLAY_MAX_PACKET =
         RECOMP_NETPLAY_HEADER_BYTES + RECOMP_NETPLAY_MAX_PADS * RECOMP_NETPLAY_PAD_BYTES,
     RECOMP_NETPLAY_SYNC_FRAMES = 32u,
+    /* Frame sync spreads each frame it waits over this many frames. */
+    RECOMP_NETPLAY_SLEW_FRAMES = 4u,
     /* Desync checks a side keeps to compare with the other's newest. */
     RECOMP_NETPLAY_CHECKS = 8u,
     RECOMP_NETPLAY_DIGEST_BYTES = 64u,

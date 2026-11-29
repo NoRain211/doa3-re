@@ -93,7 +93,11 @@ int main(void)
     uint32_t waited = 0u;
     for (unsigned i = 0u; i < RECOMP_NETPLAY_SYNC_FRAMES; ++i) waited += recomp_netplay_wait_frames(&net_a, 2);
     check("ahead side waits", waited == 2u);
-    check("cooldown", recomp_netplay_wait_frames(&net_a, 2) == 0u);
+    // The wait is spread over SLEW frames each, then the peer needs a round trip.
+    waited = 0u;
+    for (unsigned i = 0u; i < RECOMP_NETPLAY_SYNC_FRAMES + 2u * RECOMP_NETPLAY_SLEW_FRAMES; ++i)
+        waited += recomp_netplay_wait_frames(&net_a, 2);
+    check("cooldown", waited == 0u && recomp_netplay_wait_frames(&net_a, 2) == 2u);
     memset(&net_b, 0, sizeof net_b);
     for (unsigned i = 0u; i < RECOMP_NETPLAY_SYNC_FRAMES; ++i) net_b.peer_samples[i] = 2;
     net_b.peer_count = RECOMP_NETPLAY_SYNC_FRAMES;
