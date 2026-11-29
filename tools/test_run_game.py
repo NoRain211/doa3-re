@@ -3,14 +3,16 @@
 picks which installed version plays."""
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from build_game import MOVIE_STUB
 from package_test import build_launchers
-from run_game import chosen_version, installed_versions, keyboard_map, main, runner
+from run_game import (chosen_version, installed_versions, keyboard_map, main, rebuild_after_update, runner)
 
 
 class KeyboardMapTests(unittest.TestCase):
@@ -176,3 +178,99 @@ class InstalledVersionTests(unittest.TestCase):
     def test_nothing_built_plays_nothing(self):
         self.assertIsNone(chosen_version())
         self.assertIsNone(chosen_version("USA 3.0"))
+
+
+class UpdateRebuildTests(unittest.TestCase):
+    """An update replaces the runtime source, so the chosen version is built again
+    from its own play folder before it plays."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        (self.root / "private" / "play-disc").mkdir(parents=True)
+        patcher = patch("run_game.ROOT", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.version = {"version": "USA 3.0", "play_disc": "play-disc", "xbe": "default.xbe",
+                        "build_dir": "build/recomp-program"}
+
+    def record(self, release):
+        entry = dict(self.version, release=release)
+        (self.root / "private" / "build.json").write_text(
+            json.dumps({"version": "USA 3.0", "installed": [entry]}), encoding="utf-8")
+
+    def test_an_older_build_is_built_again_from_its_play_folder(self):
+        self.record("0.8.2")
+        (self.root / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+        with patch("run_game.on_steamos", return_value=False), patch("run_game.subprocess.call") as call:
+            call.return_value = 0
+            rebuild_after_update(self.version)
+        command = call.call_args.args[0]
+        self.assertEqual(command, [str(self.root / "build_game.sh"),
+                                   str(self.root / "private" / "play-disc"), "--movies"])
+        self.assertEqual(call.call_args.kwargs["cwd"], self.root)
+
+    def test_steamos_builds_in_its_container(self):
+        self.record("0.8.2")
+        (self.root / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+        with patch("run_game.on_steamos", return_value=True), \
+                patch("run_game.subprocess.call", return_value=0) as call:
+            rebuild_after_update(self.version)
+        self.assertEqual(call.call_args.args[0][0], str(self.root / "build_steamdeck.sh"))
+
+    def test_a_build_without_movies_stays_without_them(self):
+        self.record("0.8.2")
+        (self.root / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+        (self.root / "private" / "play-disc" / "intro.sfd").write_bytes(b"x" * MOVIE_STUB)
+        with patch("run_game.on_steamos", return_value=False), \
+                patch("run_game.subprocess.call", return_value=0) as call:
+            rebuild_after_update(self.version)
+        self.assertIn("--no-movies", call.call_args.args[0])
+
+    def test_the_same_release_or_a_source_checkout_starts_nothing(self):
+        with patch("run_game.on_steamos", return_value=False), patch("run_game.subprocess.call") as call:
+            call.return_value = 0
+            rebuild_after_update(self.version)  # no VERSION: a source checkout
+            call.assert_not_called()
+            (self.root / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+            rebuild_after_update(self.version)  # no record to compare
+            call.assert_not_called()
+            self.record("0.9.0")
+            rebuild_after_update(self.version)  # built from this release
+            call.assert_not_called()
+            self.record(None)  # built before the record kept one
+            rebuild_after_update(self.version)
+            call.assert_called_once()
+
+    def test_a_failed_rebuild_says_so(self):
+        self.record("0.8.2")
+        (self.root / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+        with patch("run_game.on_steamos", return_value=False), \
+                patch("run_game.subprocess.call", return_value=1), \
+                self.assertRaisesRegex(ValueError, "update to 0.9.0 failed"):
+            rebuild_after_update(self.version)
+
+    def test_a_missing_play_folder_plays_the_earlier_build_or_says_so(self):
+        self.record("0.8.2")
+        (self.root / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+        shutil.rmtree(self.root / "private" / "play-disc")
+        with patch("run_game.subprocess.call") as call:
+            with self.assertRaisesRegex(ValueError, "missing"):
+                rebuild_after_update(self.version)
+            runner(self.version).parent.mkdir(parents=True)
+            runner(self.version).write_text("", encoding="utf-8")
+            with patch("builtins.print") as shown:
+                rebuild_after_update(self.version)
+            call.assert_not_called()
+        self.assertTrue(any("earlier build" in c.args[0] for c in shown.call_args_list))
+
+    def test_a_failed_rebuild_plays_the_earlier_build(self):
+        self.record("0.8.2")
+        (self.root / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+        runner(self.version).parent.mkdir(parents=True)
+        runner(self.version).write_text("", encoding="utf-8")
+        with patch("run_game.on_steamos", return_value=False), \
+                patch("run_game.subprocess.call", return_value=1), patch("builtins.print") as shown:
+            rebuild_after_update(self.version)
+        self.assertTrue(any("earlier build" in call.args[0] for call in shown.call_args_list))

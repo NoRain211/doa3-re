@@ -10,6 +10,8 @@ import string
 import subprocess
 import sys
 
+from build_game import installed_release, movies_cut, on_steamos
+
 ROOT = Path(__file__).resolve().parents[1]
 # Pad buttons and keys that private/keyboard.json may bind; the codes are Windows virtual keys.
 # F10 is left out because Windows treats it as a system key, and F11 is reserved.
@@ -193,6 +195,45 @@ def launcher_settings():
         return {}
 
 
+def rebuild_after_update(version):
+    """An update replaces the runtime source but not the runner built from it, so a
+    release whose VERSION differs from this version's recorded build is built again,
+    from its own play folder, before it plays. A source checkout has no VERSION and
+    rebuilds by hand."""
+    release = installed_release(ROOT)
+    if release is None:
+        return
+    try:
+        record = json.loads((ROOT / "private" / "build.json").read_text(encoding="utf-8"))
+        entries = record["installed"] if isinstance(record.get("installed"), list) else [record]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return
+    built = next((entry.get("release") for entry in entries
+                  if isinstance(entry, dict) and entry.get("version") == version["version"]), None)
+    if built == release:
+        return
+    disc = ROOT / "private" / version["play_disc"]
+    if not disc.is_dir():
+        # Without this version's play folder the build would take whichever disc was used last.
+        if runner(version).is_file():
+            print(f"Updated to {release}, but {disc} is missing; playing the earlier build."
+                  " Run ./build_game.sh with your disc to build it again.", file=sys.stderr)
+            return
+        raise ValueError(f"Updated to {release}, but {disc} is missing. Run ./build_game.sh with your disc")
+    print(f"Updated to {release}: building the game again before it starts. This takes a while.", flush=True)
+    # SteamOS has no compiler; its script builds in the container that made the first build.
+    # Otherwise the build script runs, as the player would.
+    command = [str(ROOT / ("build_steamdeck.sh" if on_steamos() else "build_game.sh"))]
+    # The installed disc, so this version is the one built; keep its movie choice.
+    command += [str(disc), "--no-movies" if movies_cut(disc) else "--movies"]
+    if subprocess.call(command, cwd=ROOT):
+        if runner(version).is_file():
+            print(f"The build after the update to {release} failed; playing the earlier build.", file=sys.stderr)
+            return
+        raise ValueError(f"The build after the update to {release} failed. Run ./build_game.sh with your disc;"
+                         " if that fails too, report its last line")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launcher", action="store_true",
@@ -227,6 +268,11 @@ def main():
             print("The game is not built yet. Run ./build_game.sh with your ISO first.", file=sys.stderr)
             return 1
         runner_path = runner(version)
+    try:
+        rebuild_after_update(version)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
     disc = play_disc(version)
     env = dict(os.environ)
     # Test-harness settings would speed the game up or stop it after a timeout.

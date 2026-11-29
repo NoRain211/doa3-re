@@ -4,6 +4,7 @@ import argparse
 import gzip
 import hashlib
 import http.client
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -84,7 +85,10 @@ def use_windows_newlines(generated):
     for path in generated.iterdir():
         if path.is_file():
             data = path.read_bytes()
-            path.write_bytes(data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+            converted = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            # A later build may reuse this program folder, so an unchanged file keeps its time.
+            if converted != data:
+                path.write_bytes(converted)
 
 
 def rename_retrying(source, target):
@@ -105,6 +109,52 @@ def program_manifest(generated):
     ebp = sum(p.read_text(encoding="utf-8").count("\n    uint32_t ebp;\n")
               for p in members if p.suffix == ".c")
     return hashlib.sha256(manifest.encode("utf-8")).hexdigest(), ebp
+
+
+def lifter_revision():
+    """The pinned lifter's commit: its checkout's, or the pin a release ZIP records.
+    A checkout with changes is marked, so an edited lifter is not reused."""
+    if not (LIFTER / ".git").exists():
+        # A release ZIP ships the pinned lifter as plain files, without Git.
+        manifest = json.loads((ROOT / "public-export.json").read_text(encoding="utf-8"))
+        return next(link["commit"] for link in manifest["gitlinks"] if link["path"] == "tools/xboxrecomp")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=LIFTER, text=True).strip()
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=LIFTER, text=True).strip():
+        digest = hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD"], cwd=LIFTER))
+        # git diff leaves out new files, so hash their names and contents too.
+        untracked = subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard", "-z"],
+                                            cwd=LIFTER)
+        for name in sorted(filter(None, untracked.split(b"\0"))):
+            digest.update(name + b"\0" + (LIFTER / name.decode()).read_bytes())
+        revision += "+" + digest.hexdigest()[:12]
+    return revision
+
+
+def program_recipe(xbe, functions_bytes, recipe_dir, forwards):
+    """What the generated program comes from: the disc's executable, the lifter
+    and Capstone that lift it, the recipe's function list and manual functions,
+    and the forwards file the lift leaves out."""
+    return dict(xbe_sha256=sha256(xbe), lifter_commit=lifter_revision(), capstone=CAPSTONE,
+                functions_sha256=hashlib.sha256(functions_bytes).hexdigest(),
+                manual_functions_sha256=sha256(recipe_dir / "manual_functions.json"),
+                forwards_sha256=sha256(forwards))
+
+
+def reusable_program(folders, recipe, validated):
+    """The existing program folder whose receipt says its generated program came
+    from this exact recipe, is unchanged, and is the validated one: lifting again
+    would write the same files and takes minutes. None when no folder matches."""
+    for folder in sorted(folders, key=lambda path: path.stat().st_mtime, reverse=True):
+        try:
+            receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
+            manifest = program_manifest(folder / "generated")
+        except (OSError, ValueError):
+            continue
+        if (isinstance(receipt, dict) and receipt.get("recipe") == recipe
+                and manifest == (receipt.get("manifest_sha256"), receipt.get("ebp_count"))
+                and manifest == tuple(validated)):
+            return folder
+    return None
 
 
 def movies_cut(disc):
@@ -143,11 +193,19 @@ def installed_versions(record):
              "xbe": record.get("xbe", "default.xbe"), "build_dir": "build/recomp-program"}]
 
 
+def installed_release(root=ROOT):
+    """The release ZIP's VERSION, or None in a source checkout."""
+    version = root / "VERSION"
+    return version.read_text(encoding="utf-8").strip() if version.is_file() else None
+
+
 def record_install(version, play, xbe, build_dir):
     """Add this build to private/build.json's installed list, keeping every other
     version, so the launchers can offer all of them. The top-level keys stay the
     ones the last build wrote. An entry whose runner folder this build replaced
-    goes: a record older than the list kept Japan 3.1 in USA's build/recomp-program."""
+    goes: a record older than the list kept Japan 3.1 in USA's build/recomp-program.
+    The release ZIP's VERSION is recorded too, so a later start can tell when an
+    update has made the runner older than the sources."""
     path = ROOT / "private" / "build.json"
     try:
         previous = json.loads(path.read_text(encoding="utf-8"))
@@ -155,13 +213,15 @@ def record_install(version, play, xbe, build_dir):
         previous = {}
     installed = (installed_versions(previous) if isinstance(previous, dict)
                  and (previous.get("version") or previous.get("installed")) else [])
+    release = installed_release(ROOT)
     entry = {"version": version, "play_disc": play, "xbe": xbe,
              "build_dir": Path(build_dir).relative_to(ROOT).as_posix()}
-    path.write_text(json.dumps(
-        {"version": version, "play_disc": play, "xbe": xbe,
-         "installed": [each for each in installed if each.get("version") != version
-                       and each.get("build_dir") != entry["build_dir"]] + [entry]},
-        indent=2) + "\n", encoding="utf-8")
+    record = {"version": version, "play_disc": play, "xbe": xbe}
+    if release is not None:  # a source checkout has no release to record
+        entry["release"] = record["release"] = release
+    record["installed"] = [each for each in installed if each.get("version") != version
+                           and each.get("build_dir") != entry["build_dir"]] + [entry]
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
 
 def extracted_disc(imported):
@@ -303,6 +363,38 @@ def ask_movies(source):
     except EOFError:
         return True
     return not answer.strip().casefold().startswith("n")
+
+
+def on_steamos():
+    """Whether this host is SteamOS, which has no compiler or pip. Inside
+    build_steamdeck.sh's container os-release names Ubuntu, so this is false there."""
+    try:
+        return "ID=steamos" in Path("/etc/os-release").read_text().splitlines()
+    except OSError:
+        return False
+
+
+def check_tools():
+    """Refuse a build this host cannot run before the long disc import, and
+    install Capstone now when it is missing."""
+    if sys.platform.startswith("linux") and on_steamos():
+        raise ValueError("SteamOS cannot build the game itself. Run ./build_steamdeck.sh with your ISO,"
+                         " or choose BUILD in ./launcher.sh; see docs/building.md")
+    if sys.platform != "win32":
+        if shutil.which("cmake") is None:
+            raise ValueError("Install CMake 3.20 or newer and add it to PATH")
+        if shutil.which("ninja") is None:
+            raise ValueError("Install Ninja and add it to PATH")
+    try:
+        import capstone
+        ready = capstone.__version__ == CAPSTONE
+    except ImportError:
+        ready = False
+    if not ready:
+        if importlib.util.find_spec("pip") is None:
+            raise ValueError(f"{sys.executable} has no pip to install Capstone {CAPSTONE}."
+                             " Run ./build_game.sh, which sets up private/venv, or install pip")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", f"capstone=={CAPSTONE}"])
 
 
 def physical_memory():
@@ -515,6 +607,8 @@ def install_costumes(play, title="54430001"):
 
 def build(source, movies=True, extractor=None, costumes=True):
     windows = sys.platform == "win32"
+    # Check the tools before extracting, so a missing one stops before the long import.
+    check_tools()
     disc = find_disc(source, movies, extractor)
     xbe, version = disc_version(disc)
     play = "play-disc" + version["suffix"]
@@ -524,40 +618,43 @@ def build(source, movies=True, extractor=None, costumes=True):
     if windows:
         os.environ["PATH"] = os.pathsep.join(map(str, windows_tools() + [os.environ["PATH"]]))
         shutil.rmtree(ROOT / "private" / "w64devkit-2.11.0", ignore_errors=True)  # 0.5's toolchain, 720 MB
-    elif shutil.which("cmake") is None:
-        raise ValueError("Install CMake 3.20 or newer and add it to PATH")
-    elif shutil.which("ninja") is None:
-        raise ValueError("Install Ninja and add it to PATH")
-    try:
-        import capstone
-        ready = capstone.__version__ == CAPSTONE
-    except ImportError:
-        ready = False
-    if not ready:
-        subprocess.check_call([sys.executable, "-m", "pip", "install", f"capstone=={CAPSTONE}"])
 
-    work = ROOT / "private" / ("program-" + uuid.uuid4().hex[:8])
-    work.mkdir(parents=True)
-    generated = work / "generated"
-    recipe = ROOT / "tools" / version["recipe"]
+    recipe_dir = ROOT / "tools" / version["recipe"]
     # The recipe's stored disassembly result spares every build about three minutes.
-    functions = work / "functions.json"
-    functions.write_bytes(gzip.decompress((recipe / "functions.json.gz").read_bytes()))
-    print(f"Lifting {xbe.name} takes a few minutes.", flush=True)
-    # The missing disasm/func-id/ABI/icall paths keep the lifter to the recipe's inputs.
-    run_logged([sys.executable, "-u", "-m", "tools.recomp", xbe, "--all", "--split", "1000",
-                "--game-name", "Dead or Alive 3",
-                "--functions", functions, "--disasm-dir", work / "none",
-                "--func-id-dir", work / "none", "--abi-dir", work / "none",
-                "--icall-sites", work / "none.json",
-                "--manual-functions", recipe / "manual_functions.json",
-                "--exclude-manual", ROOT / "recomp-runtime" / version["forwards"],
-                "--gen-dir", generated, "--output-dir", work / "metadata"],
-               work / "lift.log", LIFTER)
-    use_windows_newlines(generated)
+    functions_bytes = gzip.decompress((recipe_dir / "functions.json.gz").read_bytes())
+    recipe = program_recipe(xbe, functions_bytes, recipe_dir, ROOT / "recomp-runtime" / version["forwards"])
+    work = reusable_program((ROOT / "private").glob("program-????????"), recipe,
+                            (version["program"], version["ebp"]))
+    if work is not None:
+        generated = work / "generated"
+        print("The generated program already matches this disc and lifter; skipping the lift.", flush=True)
+    else:
+        work = ROOT / "private" / ("program-" + uuid.uuid4().hex[:8])
+        work.mkdir(parents=True)
+        generated = work / "generated"
+        functions = work / "functions.json"
+        functions.write_bytes(functions_bytes)
+        print(f"Lifting {xbe.name} takes a few minutes.", flush=True)
+        # The missing disasm/func-id/ABI/icall paths keep the lifter to the recipe's inputs.
+        run_logged([sys.executable, "-u", "-m", "tools.recomp", xbe, "--all", "--split", "1000",
+                    "--game-name", "Dead or Alive 3",
+                    "--functions", functions, "--disasm-dir", work / "none",
+                    "--func-id-dir", work / "none", "--abi-dir", work / "none",
+                    "--icall-sites", work / "none.json",
+                    "--manual-functions", recipe_dir / "manual_functions.json",
+                    "--exclude-manual", ROOT / "recomp-runtime" / version["forwards"],
+                    "--gen-dir", generated, "--output-dir", work / "metadata"],
+                   work / "lift.log", LIFTER)
+        use_windows_newlines(generated)
+    # run_logged refuses a log that exists, and a reused program folder still has the old ones.
+    for log in ("configure.log", "build.log"):
+        (work / log).unlink(missing_ok=True)
     manifest, ebp = program_manifest(generated)
     if (manifest, ebp) != (version["program"], version["ebp"]):
         raise ValueError(f"Generated program {manifest} differs from the validated {version['program']}")
+    # What a later build may reuse: this program's recipe and the manifest it wrote.
+    (work / "receipt.json").write_text(json.dumps(
+        {"recipe": recipe, "manifest_sha256": manifest, "ebp_count": ebp}, indent=2) + "\n", encoding="utf-8")
 
     build_dir = runner_dir(version)
     # A build folder cannot change generator; earlier Windows builds used

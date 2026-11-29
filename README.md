@@ -222,7 +222,10 @@ same port version. Details are in [DOA3++](docs/doa3-pp.md).
 The first connected controller, or the keyboard, drives player 1: arrows are
 the D-pad, Enter is Start, Backspace is Back, A and S are X and Y, Z and X
 are A and B, Q and W are White and Black, E and R are the triggers, and Tab
-is L3, which opens the DOAXBV swimsuit menu.
+is L3, which opens the DOAXBV swimsuit menu. On a PlayStation pad the
+launchers' hint bar shows Cross, Circle and L1/R1 art instead of the Xbox
+button names; the art is Kenney's CC0 Input Prompts pack, in
+`assets/glyphs/playstation`.
 
 To rebind the keyboard, create `private/keyboard.json` with the buttons to
 change, for example `{"a": "Space", "b": "Ctrl", "start": "F9"}`. Buttons are

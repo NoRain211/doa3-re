@@ -95,9 +95,12 @@ class UpdateTest(unittest.TestCase):
                     raise PermissionError("in use")
                 return real_write(path, data)
 
+            package = archive({"DOA3-2/tools/python/python.exe": "same",
+                               "DOA3-2/tools/python/DLLs/_ssl.pyd": "new"})
+            # The install must match the ZIP's mode too (writestr records 0o600), or it is a changed entry.
+            (python / "python.exe").chmod(package.getinfo("DOA3-2/tools/python/python.exe").external_attr >> 16 & 0o777)
             with mock.patch.object(Path, "write_bytes", locked):
-                update.unpack(archive({"DOA3-2/tools/python/python.exe": "same",
-                                       "DOA3-2/tools/python/DLLs/_ssl.pyd": "new"}))
+                update.unpack(package)
             self.assertEqual((python / "DLLs" / "_ssl.pyd").read_text(), "new")
             self.assertEqual((python / "DLLs" / "_ssl.pyd.old").read_text(), "old")
             self.assertFalse((python / "python.exe.old").exists())
@@ -130,6 +133,19 @@ class UpdateTest(unittest.TestCase):
                 update.unpack(archive({"DOA3-2/private/README.md": "release", "DOA3-2/VERSION": "2"}))
             self.assertEqual((Path(elsewhere) / "README.md").read_text(), "mine")
             self.assertEqual((root / "VERSION").read_text(), "2")
+
+    def test_main_removes_every_swapped_file_left_behind(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(update, "ROOT", Path(folder)):
+            root = update.ROOT
+            (root / "tools" / "python").mkdir(parents=True)
+            # A running exe or loaded DLL is renamed aside on the next start, SDL3.dll included.
+            leftovers = [root / "DOA3.exe.old", root / "SDL3.dll.old",
+                         root / "tools" / "python" / "python.exe.old"]
+            for file in leftovers:
+                file.write_text("old")
+            with mock.patch.object(update, "installed", return_value=None), mock.patch("builtins.print"):
+                self.assertEqual(update.main(["check"]), update.FAILED)
+            self.assertEqual([file for file in leftovers if file.exists()], [])
 
     def test_main_reports_a_truncated_download(self):
         with mock.patch.object(update, "installed", return_value="1"),                 mock.patch.object(update, "newer", side_effect=update.http.client.IncompleteRead(b"")),                 mock.patch("builtins.print") as shown:

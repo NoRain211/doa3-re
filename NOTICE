@@ -17,6 +17,12 @@ derives from FreeBSD msun (fdlibm, Sun Microsystems) and from Arm's optimized
 routines log2 (MIT License, Copyright (c) 2018 Arm Limited). The notices are kept
 at the top of that file.
 
+SDL3 (libsdl-org/SDL) drives input, audio and video. The Windows ZIP carries
+the official VC build of release 3.4.16, its x64 SDL3.dll, beside Launcher.exe
+so the launcher can name a PlayStation pad's buttons. SDL3 is Copyright (C)
+1997-2026 Sam Lantinga and contributors, under the zlib license, whose text is
+in recomp-runtime/licenses/SDL3.txt.
+
 The runner links miniupnpc 2.3.3 (miniupnp/miniupnp, tag miniupnpc_2_3_3),
 Copyright (c) 2005-2025 Thomas Bernard, under the BSD 3-Clause license. The
 build fetches it; its LICENSE remains in the fetched source.
@@ -27,3 +33,9 @@ runner. shaderc is licensed under the Apache License 2.0 (Copyright 2015 The
 Shaderc Authors; https://github.com/google/shaderc). LWJGL is licensed under
 the BSD 3-Clause License (Copyright (c) 2012-present Lightweight Java Game
 Library; https://www.lwjgl.org/license).
+
+The PlayStation button glyphs in assets/glyphs/playstation are from Kenney's
+Input Prompts pack, version 1.5A (kenney.nl/assets/input-prompts), by Kenney
+(www.kenney.nl), under Creative Commons Zero (CC0). Only the four glyphs the
+launchers draw (Cross, Circle, L1 and R1) are included; their license text is
+in assets/glyphs/playstation/LICENSE.txt.

@@ -22,9 +22,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 LATEST = "https://api.github.com/repos/NoRain211/doa3-re/releases/latest"
 SUFFIX = {"win32": ".zip", "darwin": "-macOS.tar.gz"}.get(sys.platform, "-Linux.tar.gz")
-# The Windows launcher restarts itself after an install; the others leave rebuilding to the player.
+# The Windows launcher restarts itself and offers Build again; the others build the
+# updated sources again from the play folder when the game starts (run_game.py).
 AFTER_INSTALL = ("The launcher restarts; choose Build again to apply it to the game" if sys.platform == "win32"
-                 else "Run ./build_game.sh, then reopen the launcher")
+                 else "Reopen the launcher; the game builds again when it starts")
 CURRENT, FAILED, AVAILABLE, INSTALLED = 0, 1, 2, 3
 
 
@@ -143,7 +144,7 @@ def unpack(package):
 def main(argv):
     if len(argv) != 1 or argv[0] not in ("check", "install"):
         sys.exit("usage: update.py check|install")
-    for old in [*ROOT.glob("*.exe.old"), *ROOT.glob("tools/python/**/*.old")]:
+    for old in [*ROOT.glob("*.exe.old"), *ROOT.glob("*.dll.old"), *ROOT.glob("tools/python/**/*.old")]:
         try:
             old.unlink()
         except OSError:
