@@ -8,8 +8,8 @@ cutscene, press **F1** or **`** (backquote), or click the right stick, to
 take the camera; press again to give it back. The controls follow the DOAXBV
 port's free camera, with one change: DOA3 acts on **Back** (it resets
 training and skips cutscenes) before a combo could catch it, so no control
-uses Back, and the controller's screenshot is the d-pad's right instead of
-Back + A.
+outside photo mode uses Back, and the controller's screenshot is the d-pad's
+right instead of Back + A.
 
 Online matches, replays and synctests turn it off: moving one game's camera or
 freezing its scene would desync the two games. It comes back in the room.
@@ -29,17 +29,22 @@ running until you freeze it.
 | Next camera the game built | **C** | **X** |
 | Back to the view it started from | **R** | **Y** |
 | Freeze / resume the game (P works anywhere, camera on or off) | **P** | **Start** (while flying) |
-| Photo mode: camera, frozen scene and hidden HUD in one action; leaves with the same keys | **F2** | **F2** or Back |
+| Photo mode: take the camera, freeze the scene and hide the HUD | **F2** | **LB** + **RB** (both shoulders together) |
+| Leave photo mode: give the camera back and resume the scene | **F2** | **Back** |
 | Clean view: hide the panel and the game's 2D overlay | **H** | Left shoulder |
 | Advance one frame while frozen; hold to keep stepping | **.** (period) | Right shoulder |
 | Turn to the next fighter and choose her | **\\** (backslash) | D-pad left |
 | Previous / next swimsuit on the chosen fighter; hold to scroll, worn when let go | **-** / **=** | D-pad down / up |
 | Screenshot of the game's frame, without the panel | **F12** (works with the camera off too) | D-pad right (while flying) |
 
-**Photo mode** (**F2**) takes the camera, freezes the game and hides the game's
-2D overlay and HUD in one action, and shows only its help strip, which the
-saved shot leaves out. **F2** or the pad's **Back** leaves it: the camera goes
-back to the game and the scene resumes. It works wherever the free camera does.
+**Photo mode** (**F2**, or the pad's **LB** and **RB** together) takes the
+camera, freezes the game and hides the game's 2D overlay and HUD in one action,
+and shows only its help strip, which the saved shot leaves out. **F2** or the
+pad's **Back** leaves it: the camera goes back to the game and the scene
+resumes. It works wherever the free camera does. Until it is left, the freeze
+and clean-view controls, the frame step and the swimsuit keys do nothing, so
+the scene and the HUD stay as photo mode found them; the camera still flies,
+and **F12** or the d-pad's right still saves a shot.
 
 While the camera flies, a panel at the top left names the camera, whether the
 game is frozen and, with [DOAXBV swimsuits](doaxbv-swimsuits.md) on, the

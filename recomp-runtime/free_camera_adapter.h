@@ -20,9 +20,10 @@ bool recomp_free_camera_flying(void);
 /* The camera can fly this run: enabled, and not online. */
 bool recomp_free_camera_available(void);
 /* Photo mode: the camera flies, the scene is frozen and the game's 2D overlay
-   and HUD are hidden, with a help strip the saved shot leaves out. F2 enters
-   it; F2 or the game's Back leaves it, and leaving hands the camera back and
-   thaws the scene. False when the camera cannot fly. */
+   and HUD are hidden, with a help strip the saved shot leaves out. F2, or the
+   pad's two shoulders together, enters it; F2 or the game's Back leaves it, and
+   leaving hands the camera back and thaws the scene. False when the camera
+   cannot fly. */
 bool recomp_free_camera_enter_photo(void);
 bool recomp_free_camera_photo_active(void);
 
