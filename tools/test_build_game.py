@@ -522,16 +522,17 @@ class ProgramReuseTests(unittest.TestCase):
         # A reused program's files stay untouched, so the runtime sources stay current.
         with tempfile.TemporaryDirectory() as folder:
             generated = Path(folder)
+            SECOND = 1_000_000_000  # Windows keeps 100 ns steps; 1 ns reads back as 0
             kept, converted = generated / "recomp_0000.c", generated / "recomp_0001.c"
             kept.write_bytes(b"a\r\nb\r\n")
             converted.write_bytes(b"a\nb\n")
-            os.utime(kept, ns=(1, 1))
-            os.utime(converted, ns=(1, 1))
+            os.utime(kept, ns=(SECOND, SECOND))
+            os.utime(converted, ns=(SECOND, SECOND))
             with patch("build_game.sys.platform", "darwin"):
                 build_game.use_windows_newlines(generated)
-            self.assertEqual(kept.stat().st_mtime_ns, 1)
+            self.assertEqual(kept.stat().st_mtime_ns, SECOND)
             self.assertEqual(converted.read_bytes(), b"a\r\nb\r\n")
-            self.assertNotEqual(converted.stat().st_mtime_ns, 1)
+            self.assertNotEqual(converted.stat().st_mtime_ns, SECOND)
 
     def test_a_release_without_git_takes_the_lifter_pin(self):
         with tempfile.TemporaryDirectory() as folder:
