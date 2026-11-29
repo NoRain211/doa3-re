@@ -121,6 +121,8 @@ static struct {
     bool active, started;
     bool toggle_held, freeze_held, overlay_held, cycle_held, reset_held, aim_held, step_held, shot_held;
     bool r3_held;             /* the right stick's click, last sample */
+    bool lb_held, rb_held, shoulder_chord; /* the pad's shoulders; both down together this hold */
+    uint64_t rb_since;
     /* Photo mode: the camera taken, the scene frozen, the HUD hidden, and a
        help strip the saved shot leaves out. F2 or the pad's Back leaves it. */
     RecompFreeCameraPhoto photo;
@@ -376,18 +378,34 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     state.freeze_held = freeze;
     const bool paused = recomp_scene_freeze_active();
 
-    const bool overlay = (state.active || paused) && (KEY(H) || (state.active && pressed(g, RECOMP_INPUT_ANALOG_WHITE)));
-    if (overlay && !state.overlay_held && recomp_free_camera_photo_allows_scene(&state.photo))
+    /* The pad's shoulders act when let go, or RB once held long enough to
+       repeat, and not at all after both were down together: LB+RB pressed one
+       after the other takes photo mode without first hiding the HUD or stepping
+       the framed scene. */
+    const uint64_t now = SDL_GetTicks();
+    const bool lb = state.active && pressed(g, RECOMP_INPUT_ANALOG_WHITE);
+    const bool rb = state.active && pressed(g, RECOMP_INPUT_ANALOG_BLACK);
+    if (lb && rb) state.shoulder_chord = true;
+    if (rb && !state.rb_held) state.rb_since = now;
+    const bool lb_tap = state.active && state.lb_held && !lb && !state.shoulder_chord;
+    const bool rb_tap = state.active && state.rb_held && !rb && !state.shoulder_chord && now - state.rb_since < STEP_REPEAT_AFTER_MS;
+    const bool rb_repeat = rb && !state.shoulder_chord && now - state.rb_since >= STEP_REPEAT_AFTER_MS;
+    if (!lb && !rb) state.shoulder_chord = false;
+    state.lb_held = lb;
+    state.rb_held = rb;
+
+    const bool overlay = (state.active || paused) && KEY(H);
+    if (((overlay && !state.overlay_held) || lb_tap) && recomp_free_camera_photo_allows_scene(&state.photo))
         recomp_scene_freeze_set_overlay_hidden(!recomp_scene_freeze_overlay_hidden());
     state.overlay_held = overlay;
 
     /* A step press moves one frame; held, it steps every frame after a while.
        Photo mode holds the frame, so a step waits until it is left. */
-    const bool step = (state.active || paused) && (KEY(PERIOD) || (state.active && pressed(g, RECOMP_INPUT_ANALOG_BLACK)));
-    const uint64_t now = SDL_GetTicks();
+    const bool step = (state.active || paused) && KEY(PERIOD);
     if (recomp_free_camera_photo_allows_scene(&state.photo)) {
         if (step && !state.step_held) { recomp_scene_freeze_step(); state.step_since = now; }
         else if (step && now - state.step_since >= STEP_REPEAT_AFTER_MS) recomp_scene_freeze_step();
+        if (rb_tap || rb_repeat) recomp_scene_freeze_step();
     }
     state.step_held = step;
 
