@@ -409,11 +409,6 @@ static unsigned row_costume(unsigned select, unsigned row, unsigned variant)
     return call(ROW_COSTUME, (const uint32_t[]){variant}, 1) & 0xffu;
 }
 
-static unsigned player_side(uint32_t player)
-{
-    recomp_runtime.registers.eax = player;
-    return call(PLAYER_SIDE, NULL, 0) & 0xffu;
-}
 #else
 /* The menu total (0xc8140): cdecl (select), rows in AL. */
 static void costume_menu_total(void)
@@ -580,10 +575,6 @@ static unsigned row_costume(unsigned select, unsigned row, unsigned variant)
     return call(ROW_COSTUME, (const uint32_t[]){select, row, variant}, 3) & 0xffu;
 }
 
-static unsigned player_side(uint32_t player)
-{
-    return call(PLAYER_SIDE, &player, 1) & 0xffu;
-}
 #endif
 
 /* The variants (colour swaps) a row offers: the disc group's size, or 1 for
@@ -598,10 +589,17 @@ static unsigned row_variants(unsigned select, unsigned row)
     return size != 0 ? size : 1;
 }
 
+/* The player's team, as the game's select code reads it: the confirmed picks
+   are kept per team (team * 5 + member), not per screen column. */
+static int player_team(uint32_t player)
+{
+    return (int8_t)u8(player + 0x1a) % 2;
+}
+
 /* An opposing team's confirmed pick is this costume of this character. */
 static bool opponent_holds(uint32_t player, unsigned select, unsigned costume)
 {
-    unsigned opposing = 1 - (player_side(player) & 1);
+    unsigned opposing = 1 - (player_team(player) & 1);
     for (unsigned i = 0; i < 5; ++i) {
         unsigned entry = opposing * 5 + i;
         if (u8(CONFIRMED_ROW + entry) != 0xff && u8(CONFIRMED_SELECT + entry) == select &&
@@ -619,12 +617,12 @@ static bool row_locked(uint32_t player, unsigned row)
 {
     unsigned select = player_select(player);
     if (select == 0xff) return false;
-    int team = (int8_t)u8(player + 0x1a) % 2;
+    int team = player_team(player);
     uint32_t mine = PLAYERS + u8(player + 0x12) * 0x38u;
     bool opponent_on_row = false;
     for (unsigned i = 0; i < 4; ++i) {
         uint32_t other = PLAYERS + i * 0x38u;
-        if ((int8_t)u8(other + 0x1a) % 2 != team && u8(other + 0x13) != 0 &&
+        if (player_team(other) != team && u8(other + 0x13) != 0 &&
             u8(selected_row_address(other)) == row && u8(other + 0x16) == u8(mine + 0x16))
             opponent_on_row = true;
     }
