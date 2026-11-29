@@ -23,8 +23,9 @@ enum {
     TEST_PRESENTATION = TEST_CALL_BASE + 0x100u,
     TEST_OUTPUT = TEST_CALL_BASE + 0x200u,
     TEST_ENTRY_ESP = TEST_CALL_BASE + 0x300u,
-    /* The guest vertex program block CreateDevice copies for the presenter. */
-    TEST_BOOT_PROGRAM = DOA3(0x0036aba0u, 0x00299f40u, 0x0029a880u),
+    /* The guest vertex program block CreateDevice copies for the presenter, at
+       the adapter's D3D_BOOT_PROGRAM address. */
+    TEST_BOOT_PROGRAM = DOA3(0x0036aba0u, 0x00299f40u, 0x0029a950u),
     TEST_BOOT_PROGRAM_COUNT = 25u,
     TEST_BOOT_PROGRAM_SIZE = 4u + 25u * 16u,
 };
