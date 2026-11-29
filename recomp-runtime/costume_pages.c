@@ -89,3 +89,9 @@ unsigned costume_page_flip(unsigned rows, unsigned selected, int step)
     unsigned target = page * COSTUME_PAGE_ROWS + selected % COSTUME_PAGE_ROWS;
     return target < rows ? target : rows - 1;
 }
+
+bool costume_row_locked(unsigned variants, bool opponent_on_row, unsigned variants_held)
+{
+    if (variants < 2) return opponent_on_row || variants_held > 0;
+    return variants_held >= variants;
+}

@@ -87,6 +87,12 @@ int main(void)
     check(costume_page_flip(23, 20, 1) == 2, "Right wraps to the first page");
     check(costume_page_flip(23, 2, -1) == 20, "Left wraps to the last page");
 
+    check(costume_row_locked(1, true, 0), "an opponent's cursor closes a one-costume row");
+    check(costume_row_locked(1, false, 1), "an opponent's pick closes a one-costume row");
+    check(!costume_row_locked(1, false, 0), "a free one-costume row is open");
+    check(!costume_row_locked(3, true, 1), "a row with free variants stays open to a mirror match");
+    check(costume_row_locked(2, false, 2), "a row with every variant held is closed");
+
     if (failures == 0) printf("costume pages: ok\n");
     return failures != 0;
 }
