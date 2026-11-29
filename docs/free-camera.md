@@ -29,11 +29,17 @@ running until you freeze it.
 | Next camera the game built | **C** | **X** |
 | Back to the view it started from | **R** | **Y** |
 | Freeze / resume the game (P works anywhere, camera on or off) | **P** | **Start** (while flying) |
+| Photo mode: camera, frozen scene and hidden HUD in one action; leaves with the same keys | **F2** | **F2** or Back |
 | Clean view: hide the panel and the game's 2D overlay | **H** | Left shoulder |
 | Advance one frame while frozen; hold to keep stepping | **.** (period) | Right shoulder |
 | Turn to the next fighter and choose her | **\\** (backslash) | D-pad left |
 | Previous / next swimsuit on the chosen fighter; hold to scroll, worn when let go | **-** / **=** | D-pad down / up |
 | Screenshot of the game's frame, without the panel | **F12** (works with the camera off too) | D-pad right (while flying) |
+
+**Photo mode** (**F2**) takes the camera, freezes the game and hides the game's
+2D overlay and HUD in one action, and shows only its help strip, which the
+saved shot leaves out. **F2** or the pad's **Back** leaves it: the camera goes
+back to the game and the scene resumes. It works wherever the free camera does.
 
 While the camera flies, a panel at the top left names the camera, whether the
 game is frozen and, with [DOAXBV swimsuits](doaxbv-swimsuits.md) on, the
