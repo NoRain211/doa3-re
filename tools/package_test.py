@@ -33,8 +33,8 @@ ICON_PNG = ROOT / "private" / "launcher-icon.png"
 # The exes embed only the icon sizes up to 48x48: the 64-256 images are about 190 KB of compressed PNG, which
 # made the 0.8 launchers mostly high-entropy data that antivirus models read as packed (#183, as #57 found).
 ICON_MAX = 48
-# pip, its unsigned distlib stub exes and ensurepip's wheel are unused (the Capstone wheel is unpacked) and
-# draw antivirus heuristics (#183).
+# pip, its unsigned distlib stub exes and ensurepip's wheel draw antivirus heuristics (#183). The Capstone wheel is
+# unpacked at build_game.CAPSTONE's version (tested), so build_game.py never needs pip; without it, it says so.
 PYTHON_SKIP = ("Lib/site-packages/pip/", "Lib/site-packages/pip-", "Lib/ensurepip/")
 # The Windows ZIP carries Python with Capstone, so players install nothing. Each is (URL, SHA-256,
 # the archive folder that ships); the wheel is installed by unpacking it. Capstone matches build_game.CAPSTONE.

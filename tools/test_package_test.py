@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import unittest
 
-from package_test import PYTHON_SKIP, small_icon
+from build_game import CAPSTONE
+from package_test import PYTHON_SKIP, WHEELS, small_icon
 
 
 def ico(*images):
@@ -25,6 +26,9 @@ class SmallIconTests(unittest.TestCase):
 
 
 class PythonSkipTests(unittest.TestCase):
+    def test_bundled_capstone_is_the_one_the_build_needs(self):
+        # The ZIP has no pip, so build_game.py cannot install a different Capstone.
+        self.assertTrue(any(f"/capstone-{CAPSTONE}-" in url for url, _, _ in WHEELS), WHEELS)
     def test_leaves_out_pip_and_ensurepip_but_not_capstone(self):
         for path in ("Lib/site-packages/pip/_vendor/distlib/t64.exe", "Lib/site-packages/pip-25.0.1.dist-info/RECORD",
                      "Lib/ensurepip/_bundled/pip-25.0.1-py3-none-any.whl"):

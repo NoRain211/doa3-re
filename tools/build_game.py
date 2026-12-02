@@ -4,6 +4,7 @@ import argparse
 import gzip
 import hashlib
 import http.client
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -534,6 +535,10 @@ def build(source, movies=True, extractor=None, costumes=True):
     except ImportError:
         ready = False
     if not ready:
+        # The Windows ZIP's Python carries Capstone but no pip (tools/package_test.py).
+        if importlib.util.find_spec("pip") is None:
+            raise ValueError(f"Capstone {CAPSTONE} is missing and this Python has no pip to install it. "
+                             "Extract the release ZIP again into a new folder, or install Capstone yourself")
         subprocess.check_call([sys.executable, "-m", "pip", "install", f"capstone=={CAPSTONE}"])
 
     work = ROOT / "private" / ("program-" + uuid.uuid4().hex[:8])
