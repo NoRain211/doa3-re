@@ -30,6 +30,12 @@ LAUNCHERS = {"Launcher.exe": [], "DOA3.exe": ["/define:PLAY_ONLY"]}
 # .ico; the macOS and Linux launchers load the .png from the package's private/ folder.
 ICON = ROOT / "private" / "launcher-icon.ico"
 ICON_PNG = ROOT / "private" / "launcher-icon.png"
+# The exes embed only the icon sizes up to 48x48: the 64-256 images are about 190 KB of compressed PNG, which
+# made the 0.8 launchers mostly high-entropy data that antivirus models read as packed (#183, as #57 found).
+ICON_MAX = 48
+# pip, its unsigned distlib stub exes and ensurepip's wheel are unused (the Capstone wheel is unpacked) and
+# draw antivirus heuristics (#183).
+PYTHON_SKIP = ("Lib/site-packages/pip/", "Lib/site-packages/pip-", "Lib/ensurepip/")
 # The Windows ZIP carries Python with Capstone, so players install nothing. Each is (URL, SHA-256,
 # the archive folder that ships); the wheel is installed by unpacking it. Capstone matches build_game.CAPSTONE.
 PYTHON = ("https://www.nuget.org/api/v2/package/python/3.12.10",
@@ -43,8 +49,9 @@ def git(*args, cwd=ROOT):
     return subprocess.check_output(["git", *args], cwd=cwd)
 
 
-def bundle(prefix, url, digest, top):
-    """(path, data, mode) for a pinned upstream ZIP's folder top under prefix, downloaded once into ARTIFACTS."""
+def bundle(prefix, url, digest, top, skip=()):
+    """(path, data, mode) for a pinned upstream ZIP's folder top under prefix, downloaded once into ARTIFACTS,
+    leaving out paths under top that start with an entry of skip."""
     cached = ARTIFACTS / "downloads" / digest
     if not cached.is_file() or hashlib.sha256(cached.read_bytes()).hexdigest() != digest:
         cached.parent.mkdir(parents=True, exist_ok=True)
@@ -56,7 +63,23 @@ def bundle(prefix, url, digest, top):
         partial.replace(cached)
     with zipfile.ZipFile(cached) as source:
         return [(prefix + info.filename[len(top):], source.read(info), 0o644)
-                for info in source.infolist() if info.filename.startswith(top) and not info.is_dir()]
+                for info in source.infolist() if info.filename.startswith(top) and not info.is_dir()
+                and not info.filename[len(top):].startswith(skip)]
+
+
+def small_icon(ico, max_size=ICON_MAX):
+    """The .ico bytes ico with only its images of at most max_size pixels (a 0 in the directory means 256)."""
+    count = int.from_bytes(ico[4:6], "little")
+    entries = [ico[6 + 16 * i:22 + 16 * i] for i in range(count)]
+    kept = [e for e in entries if 0 < e[0] <= max_size]
+    if not kept:
+        raise SystemExit(f"The launcher icon has no image of {max_size}x{max_size} or smaller")
+    header, images, offset = bytearray(ico[:4] + len(kept).to_bytes(2, "little")), b"", 6 + 16 * len(kept)
+    for e in kept:
+        size, start = int.from_bytes(e[8:12], "little"), int.from_bytes(e[12:16], "little")
+        header += e[:12] + (offset + len(images)).to_bytes(4, "little")
+        images += ico[start:start + size]
+    return bytes(header) + images
 
 
 def archive(cwd, prefix):
@@ -81,7 +104,11 @@ def build_launchers(out_dir, version=None):
             stamp.write_text(f'[assembly: System.Reflection.AssemblyFileVersion("{version.split("-")[0]}")]\n'
                              f'[assembly: System.Reflection.AssemblyInformationalVersion("{version}")]\n')
             sources.append(str(stamp))
-        icon = [f"/win32icon:{ICON}"] if ICON.is_file() else []
+        icon = []
+        if ICON.is_file():
+            small = Path(stamp_dir) / "launcher.ico"
+            small.write_bytes(small_icon(ICON.read_bytes()))
+            icon = [f"/win32icon:{small}"]
         for exe, flags in LAUNCHERS.items():
             subprocess.run([str(CSC), "/nologo", "/warnaserror", "/target:winexe", "/r:System.Web.Extensions.dll",
                             *icon, *flags, f"/out:{out_dir / exe}", *sources], check=True)
@@ -152,7 +179,7 @@ def main():
     if unix:
         files.append((f"{name}/private/launcher-icon.png", ICON_PNG.read_bytes(), 0o644))
     if not unix:
-        files += bundle(f"{name}/tools/python/", *PYTHON)
+        files += bundle(f"{name}/tools/python/", *PYTHON, skip=PYTHON_SKIP)
         for wheel in WHEELS:
             files += bundle(f"{name}/tools/python/Lib/site-packages/", *wheel)
         with tempfile.TemporaryDirectory() as built:
