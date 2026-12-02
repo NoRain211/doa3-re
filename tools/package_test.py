@@ -71,7 +71,7 @@ def small_icon(ico, max_size=ICON_MAX):
     """The .ico bytes ico with only its images of at most max_size pixels (a 0 in the directory means 256)."""
     count = int.from_bytes(ico[4:6], "little")
     entries = [ico[6 + 16 * i:22 + 16 * i] for i in range(count)]
-    kept = [e for e in entries if 0 < e[0] <= max_size]
+    kept = [e for e in entries if 0 < e[0] <= max_size and 0 < e[1] <= max_size]
     if not kept:
         raise SystemExit(f"The launcher icon has no image of {max_size}x{max_size} or smaller")
     header, images, offset = bytearray(ico[:4] + len(kept).to_bytes(2, "little")), b"", 6 + 16 * len(kept)
