@@ -240,14 +240,27 @@ static bool open_socket(RecompNetplay *net, uint16_t local_port)
 
 static bool resolve6(const char *host, uint8_t address[16])
 {
+    /* An IPv4 literal has no native IPv6 address; on macOS, getaddrinfo(AF_INET6)
+       synthesizes ::ffff:a.b.c.d for it and ADDR6 would land on the IPv4 server. */
+    struct in_addr v4;
+    if (inet_pton(AF_INET, host, &v4) == 1) return false;
     struct addrinfo hints, *found = NULL;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_INET6;
     hints.ai_socktype = SOCK_DGRAM;
     if (getaddrinfo(host, NULL, &hints, &found) != 0 || found == NULL) return false;
-    memcpy(address, &((const struct sockaddr_in6 *)(const void *)found->ai_addr)->sin6_addr, 16u);
+    static const uint8_t v4mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xffu, 0xffu};
+    bool ok = false;
+    for (const struct addrinfo *it = found; it != NULL; it = it->ai_next) {
+        if (it->ai_family != AF_INET6 || it->ai_addrlen < sizeof(struct sockaddr_in6)) continue;
+        const uint8_t *bytes = (const uint8_t *)&((const struct sockaddr_in6 *)(const void *)it->ai_addr)->sin6_addr;
+        if (memcmp(bytes, v4mapped, sizeof v4mapped) == 0) continue;
+        memcpy(address, bytes, 16u);
+        ok = true;
+        break;
+    }
     freeaddrinfo(found);
-    return true;
+    return ok;
 }
 
 static bool resolve(const char *host, uint32_t *address)
