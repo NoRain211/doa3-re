@@ -121,7 +121,7 @@ static struct {
     bool active, started;
     bool toggle_held, freeze_held, overlay_held, cycle_held, reset_held, aim_held, step_held, shot_held;
     bool r3_held;             /* the right stick's click, last sample */
-    bool lb_held, rb_held, shoulder_chord; /* the pad's shoulders; both down together this hold */
+    bool lb_held, rb_held, shoulder_chord, rb_stepped; /* the pad's shoulders; chord and repeat state */
     uint64_t rb_since;
     /* Photo mode: the camera taken, the scene frozen, the HUD hidden, and a
        help strip the saved shot leaves out. F2 or the pad's Back leaves it. */
@@ -386,10 +386,11 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     const bool lb = state.active && pressed(g, RECOMP_INPUT_ANALOG_WHITE);
     const bool rb = state.active && pressed(g, RECOMP_INPUT_ANALOG_BLACK);
     if (lb && rb) state.shoulder_chord = true;
-    if (rb && !state.rb_held) state.rb_since = now;
+    if (rb && !state.rb_held) { state.rb_since = now; state.rb_stepped = false; }
     const bool lb_tap = state.active && state.lb_held && !lb && !state.shoulder_chord;
-    const bool rb_tap = state.active && state.rb_held && !rb && !state.shoulder_chord && now - state.rb_since < STEP_REPEAT_AFTER_MS;
+    const bool rb_tap = state.active && state.rb_held && !rb && !state.shoulder_chord && !state.rb_stepped;
     const bool rb_repeat = rb && !state.shoulder_chord && now - state.rb_since >= STEP_REPEAT_AFTER_MS;
+    if (rb_repeat) state.rb_stepped = true;
     if (!lb && !rb) state.shoulder_chord = false;
     state.lb_held = lb;
     state.rb_held = rb;
