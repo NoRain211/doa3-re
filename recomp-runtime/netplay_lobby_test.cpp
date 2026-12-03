@@ -283,7 +283,8 @@ static void estimatePings()
         recomp_netplay_listen(&joiner, 47825u)};
     check("estimate sockets", listening[0] && listening[1] && listening[2] &&
         recomp_netplay_match_server(&host, "127.0.0.1", 47823u) &&
-        recomp_netplay_match_server(&joiner, "127.0.0.1", 47823u));
+        recomp_netplay_match_server(&joiner, "127.0.0.1", 47823u) &&
+        host.match.server6_port == 0u && joiner.match.server6_port == 0u);
     char digest[RECOMP_NETPLAY_DIGEST_BYTES];
     std::memset(digest, 'a', sizeof digest);
     // The server's next packet, as the server sees it.
