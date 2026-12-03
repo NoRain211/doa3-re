@@ -39,7 +39,7 @@ running until you freeze it.
 
 **Photo mode** (**F2**, or the pad's **LB** and **RB** together) takes the
 camera, freezes the game and hides the game's 2D overlay and HUD in one action,
-and shows only its help strip, which the saved shot leaves out. **F2** or the
+and shows its help strip and status panel, which the saved shot leaves out. **F2** or the
 pad's **Back** leaves it: the camera goes back to the game and the scene
 resumes. It works wherever the free camera does. Until it is left, the freeze
 and clean-view controls, the frame step and the swimsuit keys do nothing, so

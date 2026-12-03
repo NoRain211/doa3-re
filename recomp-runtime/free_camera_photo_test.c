@@ -98,6 +98,21 @@ int main(void)
     check(recomp_free_camera_photo_allows_scene(&photo), "the scene controls work after it");
     check(!recomp_free_camera_photo_request_leave(&photo), "a leave is refused when photo mode is off");
 
+    /* Turning photo mode off outside take_leave (e.g. F1/R3) while Back is down
+       still keeps Back from reaching the game until it is let go. */
+    check(recomp_free_camera_photo_sample(&photo, false, false, false) == RECOMP_FREE_CAMERA_PHOTO_NONE,
+        "letting F2 go before re-entering does nothing");
+    check(recomp_free_camera_photo_sample(&photo, true, false, false) == RECOMP_FREE_CAMERA_PHOTO_ENTER,
+        "F2 enters photo mode before teardown with Back held");
+    recomp_free_camera_photo_set(&photo, true);
+    check(recomp_free_camera_photo_sample(&photo, false, false, true) == RECOMP_FREE_CAMERA_PHOTO_LEAVE,
+        "Back is down during photo mode");
+    recomp_free_camera_photo_set(&photo, false); /* set_active(false) before take_leave */
+    check(recomp_free_camera_photo_holds_pad(&photo), "teardown while Back is down keeps the pad from the game");
+    check(recomp_free_camera_photo_sample(&photo, false, false, false) == RECOMP_FREE_CAMERA_PHOTO_NONE,
+        "letting Back go after teardown does nothing");
+    check(!recomp_free_camera_photo_holds_pad(&photo), "letting Back go after teardown releases the pad");
+
     if (failures == 0) printf("free camera photo test passed\n");
     return failures == 0 ? 0 : 1;
 }

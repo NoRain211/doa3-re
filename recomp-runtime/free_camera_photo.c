@@ -32,6 +32,7 @@ RecompFreeCameraPhotoAction recomp_free_camera_photo_sample(RecompFreeCameraPhot
 void recomp_free_camera_photo_set(RecompFreeCameraPhoto *photo, bool active)
 {
     if (photo == NULL) return;
+    if (photo->active && !active && photo->back_held) photo->pad_held = true;
     photo->active = active;
     photo->leave = false;
 }

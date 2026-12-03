@@ -39,7 +39,8 @@ RecompFreeCameraPhotoAction recomp_free_camera_photo_sample(RecompFreeCameraPhot
     bool key, bool shoulders, bool back);
 
 /* Photo mode came (entering) or went (set_active(false)); a pending leave is
-   dropped. The held states stay, so a control still down does not fire again. */
+   dropped. The held states stay, so a control still down does not fire again,
+   and leaving while Back is down keeps the pad from the game until release. */
 void recomp_free_camera_photo_set(RecompFreeCameraPhoto *photo, bool active);
 
 /* Asks to leave at the next camera build. False when photo mode is not on. */

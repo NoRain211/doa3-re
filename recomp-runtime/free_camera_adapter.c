@@ -364,7 +364,7 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     const bool photo_shoulders = pressed(g, RECOMP_INPUT_ANALOG_WHITE) && pressed(g, RECOMP_INPUT_ANALOG_BLACK);
     const bool photo_back = (g->buttons & XBOX_BACK) != 0u;
     if (recomp_free_camera_photo_sample(&state.photo, photo_key, photo_shoulders, photo_back) ==
-        RECOMP_FREE_CAMERA_PHOTO_ENTER)
+        RECOMP_FREE_CAMERA_PHOTO_ENTER && !recomp_costume_inject_menu_open())
         recomp_free_camera_enter_photo();
 
     /* P pauses anywhere; START only while flying, since the game pauses with it.
