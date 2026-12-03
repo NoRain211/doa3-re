@@ -43,6 +43,7 @@ void recomp_input_host_test_key(uint32_t virtual_key, uint32_t scancode, bool do
 /* Keys the runtime reads for itself. */
 typedef enum RecompInputHostKey {
     RECOMP_INPUT_HOST_KEY_F1,
+    RECOMP_INPUT_HOST_KEY_F2,
     RECOMP_INPUT_HOST_KEY_GRAVE,
     RECOMP_INPUT_HOST_KEY_F12,
     RECOMP_INPUT_HOST_KEY_W,

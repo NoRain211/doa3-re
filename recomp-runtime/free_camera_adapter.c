@@ -4,6 +4,7 @@
 #include "screenshot.h"
 #include "fiber_adapter.h"
 #include "free_camera.h"
+#include "free_camera_photo.h"
 #include "input_host_win32.h"
 #include "input_pulse_source.h"
 #include "overlay_text.h"
@@ -58,13 +59,18 @@
    arrow keys press the d-pad for the game, so the camera leaves those
    buttons out while the keys are down. F12, or the d-pad's right while flying,
    saves a screenshot of the game's frame (screenshot.c). Back is never a
-   control: DOA3 acts on it (it resets training and skips cutscenes) before
-   a combo could catch it.
+   control outside photo mode: DOA3 acts on it (it resets training and skips
+   cutscenes) before a combo could catch it.
 
    P, or START while flying, freezes the scene (scene_freeze_adapter.c);
    H or the left shoulder hides the game's 2D overlay and this panel, and .
    or the right shoulder moves a frozen scene on one frame (held, it keeps
-   stepping). Putting the camera away thaws the scene. The game polls the
+   stepping). F2, or the two shoulders together, takes photo mode: the camera,
+   a frozen scene and a hidden HUD in one action, with a help strip the saved
+   shot leaves out. There the freeze and overlay toggles, the frame step and
+   the swimsuit browse do nothing, so the scene and the HUD stay put. F2 or the
+   pad's Back leaves it, and the game gets no pad meanwhile, so Back reaches
+   only this. Putting the camera away thaws the scene. The game polls the
    controller from a task the freeze skips, so while frozen the freeze calls
    back once a frame and the controls are sampled here. */
 enum {
@@ -115,6 +121,11 @@ static struct {
     bool active, started;
     bool toggle_held, freeze_held, overlay_held, cycle_held, reset_held, aim_held, step_held, shot_held;
     bool r3_held;             /* the right stick's click, last sample */
+    bool lb_held, rb_held, shoulder_chord, rb_stepped; /* the pad's shoulders; chord and repeat state */
+    uint64_t rb_since;
+    /* Photo mode: the camera taken, the scene frozen, the HUD hidden, and a
+       help strip the saved shot leaves out. F2 or the pad's Back leaves it. */
+    RecompFreeCameraPhoto photo;
     /* The fighter whose swimsuit the d-pad moves (0-3; her team is & 1). */
     unsigned chosen;
     struct { int dir; uint64_t since, last; } suit_hold;
@@ -134,8 +145,9 @@ static struct {
        build of any object; RECOMP_FREE_CAMERA_DRIFT=right,up,forward,turn,pitch
        holds those controls (each -1 to 1) from then on;
        RECOMP_FREE_CAMERA_FREEZE_AT=<frame> freezes the scene at that
-       presented frame. */
-    unsigned long take_at, freeze_at, builds;
+       presented frame; RECOMP_FREE_CAMERA_PHOTO_AT=<build> enters photo mode
+       at it, and RECOMP_FREE_CAMERA_PHOTO_EXIT_AT=<frame> leaves it there. */
+    unsigned long take_at, freeze_at, photo_at, photo_exit_at, builds;
     bool drifting;
     RecompFreeCameraControls drift;
 } state = {.enabled = -1, .aim_fighter = -1, .controller_hints = -1};
@@ -149,6 +161,10 @@ static bool enabled(void)
         state.take_at = at ? strtoul(at, NULL, 10) : 0;
         const char *freeze = getenv("RECOMP_FREE_CAMERA_FREEZE_AT");
         state.freeze_at = freeze ? strtoul(freeze, NULL, 10) : 0;
+        const char *photo = getenv("RECOMP_FREE_CAMERA_PHOTO_AT");
+        state.photo_at = photo ? strtoul(photo, NULL, 10) : 0;
+        const char *photo_exit = getenv("RECOMP_FREE_CAMERA_PHOTO_EXIT_AT");
+        state.photo_exit_at = photo_exit ? strtoul(photo_exit, NULL, 10) : 0;
         const char *drift = getenv("RECOMP_FREE_CAMERA_DRIFT");
         if (drift) {
             float v[5] = {0};
@@ -164,6 +180,16 @@ static bool enabled(void)
 bool recomp_free_camera_flying(void)
 {
     return state.active;
+}
+
+bool recomp_free_camera_available(void)
+{
+    return enabled() && !state.online;
+}
+
+bool recomp_free_camera_photo_active(void)
+{
+    return state.photo.active;
 }
 
 static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks);
@@ -213,6 +239,7 @@ static void set_active(bool active)
     /* A frozen scene keeps building the camera while it flies. */
     recomp_scene_freeze_keep(active ? CAMERA_TASK_FUNCTION : 0u);
     if (!active) {
+        recomp_free_camera_photo_set(&state.photo, false);
         recomp_scene_freeze_set(false);
         recomp_scene_freeze_set_overlay_hidden(false);
         RecompOverlayText empty;
@@ -225,27 +252,50 @@ static void set_active(bool active)
     fprintf(stderr, "recomp free camera: %s\n", active ? "on" : "off");
 }
 
+bool recomp_free_camera_enter_photo(void)
+{
+    if (!recomp_free_camera_available()) return false;
+    recomp_free_camera_photo_set(&state.photo, true);
+    if (!state.active) set_active(true);
+    /* Entry freezes the scene and hides the game's 2D overlay and HUD. The
+       help strip is the runtime's, so the saved shot leaves it out. */
+    recomp_scene_freeze_set(true);
+    recomp_scene_freeze_set_overlay_hidden(true);
+    hint_panel();
+    fprintf(stderr, "recomp free camera: photo mode on\n");
+    return true;
+}
+
 static void hint_panel(void)
 {
     /* The swimsuit menu has the overlay while it is open. */
     if (recomp_costume_inject_menu_open()) return;
     RecompOverlayText text;
     recomp_overlay_clear(&text);
-    if (state.active && !recomp_scene_freeze_overlay_hidden()) {
-        recomp_overlay_set_title(&text, "Free camera");
+    if (state.active && (state.photo.active || !recomp_scene_freeze_overlay_hidden())) {
+        recomp_overlay_set_title(&text, state.photo.active ? "Photo mode" : "Free camera");
         if (state.started)
             recomp_overlay_add_line(&text, "Camera %u%s", (state.object - CAMERA_FIRST) / CAMERA_STRIDE + 1u,
                 recomp_scene_freeze_active() ? "   Frozen" : "   Running");
-        char suit[RECOMP_OVERLAY_LINE_SIZE];
-        if (recomp_costume_inject_describe(state.chosen & 1u, suit, sizeof suit))
-            recomp_overlay_add_line(&text, "%s", suit);
-        recomp_overlay_set_hint(&text, state.controller_hints > 0
+        if (!state.photo.active) {
+            char suit[RECOMP_OVERLAY_LINE_SIZE];
+            if (recomp_costume_inject_describe(state.chosen & 1u, suit, sizeof suit))
+                recomp_overlay_add_line(&text, "%s", suit);
+        }
+        recomp_overlay_set_hint(&text, state.photo.active
+            ? (state.controller_hints > 0
+                ? "Sticks fly  LT/RT down/up  A/B fast/slow  Y reset\n"
+                  "X camera  D-pad left fighter  D-pad right screenshot  Back leaves"
+                : "WASD fly  Q/E down/up  arrows look  Z/X zoom  Shift/Ctrl fast/slow\n"
+                  "C camera  R reset  \\ fighter  F12 screenshot  F2 leaves")
+            : state.controller_hints > 0
             ? "Sticks fly  LT/RT down/up  A fast  B slow  L3 suits\n"
               "X camera  Y reset  D-pad left fighter  D-pad up/down suit\n"
-              "Start freeze  RB step  LB hide  D-pad right screenshot  R3 off"
+              "Start freeze  RB step  LB hide  LB+RB photo\n"
+              "D-pad right screenshot  R3 off"
             : "WASD fly  Q/E down/up  arrows or right-drag look  Z/X zoom\n"
               "Shift fast  Ctrl slow  C camera  R reset  \\ fighter  -/= suit\n"
-              "P freeze  . step  H hide  F12 screenshot  F1 off");
+              "P freeze  . step  H hide  F2 photo  F12 screenshot  F1 off");
     }
     recomp_overlay_publish(RECOMP_OVERLAY_FREE_CAMERA, &text);
 }
@@ -307,9 +357,20 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     if ((toggle_keys && !state.toggle_held) || r3_press) set_active(!state.active);
     state.toggle_held = toggle_keys;
 
-    /* P pauses anywhere; START only while flying, since the game pauses with it. */
+    /* F2, or the pad's two shoulders together, takes photo mode, and F2 or the
+       game's Back gives it back. Photo mode hands the game a still pad, so Back
+       reaches only this. */
+    const bool photo_key = KEY(F2);
+    const bool photo_shoulders = pressed(g, RECOMP_INPUT_ANALOG_WHITE) && pressed(g, RECOMP_INPUT_ANALOG_BLACK);
+    const bool photo_back = (g->buttons & XBOX_BACK) != 0u;
+    if (recomp_free_camera_photo_sample(&state.photo, photo_key, photo_shoulders, photo_back) ==
+        RECOMP_FREE_CAMERA_PHOTO_ENTER && !recomp_costume_inject_menu_open())
+        recomp_free_camera_enter_photo();
+
+    /* P pauses anywhere; START only while flying, since the game pauses with it.
+       Photo mode keeps its frozen scene, so the toggle waits until it is left. */
     const bool freeze = KEY(P) || (state.active && (g->buttons & XBOX_START));
-    if (freeze && !state.freeze_held) {
+    if (freeze && !state.freeze_held && recomp_free_camera_photo_allows_scene(&state.photo)) {
         const bool pause = !recomp_scene_freeze_active();
         recomp_scene_freeze_set(pause);
         if (!pause && !state.active) recomp_scene_freeze_set_overlay_hidden(false);
@@ -317,15 +378,36 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     state.freeze_held = freeze;
     const bool paused = recomp_scene_freeze_active();
 
-    const bool overlay = (state.active || paused) && (KEY(H) || (state.active && pressed(g, RECOMP_INPUT_ANALOG_WHITE)));
-    if (overlay && !state.overlay_held) recomp_scene_freeze_set_overlay_hidden(!recomp_scene_freeze_overlay_hidden());
+    /* The pad's shoulders act when let go, or RB once held long enough to
+       repeat, and not at all after both were down together: LB+RB pressed one
+       after the other takes photo mode without first hiding the HUD or stepping
+       the framed scene. */
+    const uint64_t now = SDL_GetTicks();
+    const bool lb = state.active && pressed(g, RECOMP_INPUT_ANALOG_WHITE);
+    const bool rb = state.active && pressed(g, RECOMP_INPUT_ANALOG_BLACK);
+    if (lb && rb) state.shoulder_chord = true;
+    if (rb && !state.rb_held) { state.rb_since = now; state.rb_stepped = false; }
+    const bool lb_tap = state.active && state.lb_held && !lb && !state.shoulder_chord;
+    const bool rb_tap = state.active && state.rb_held && !rb && !state.shoulder_chord && !state.rb_stepped;
+    const bool rb_repeat = rb && !state.shoulder_chord && now - state.rb_since >= STEP_REPEAT_AFTER_MS;
+    if (rb_repeat) state.rb_stepped = true;
+    if (!lb && !rb) state.shoulder_chord = false;
+    state.lb_held = lb;
+    state.rb_held = rb;
+
+    const bool overlay = (state.active || paused) && KEY(H);
+    if (((overlay && !state.overlay_held) || lb_tap) && recomp_free_camera_photo_allows_scene(&state.photo))
+        recomp_scene_freeze_set_overlay_hidden(!recomp_scene_freeze_overlay_hidden());
     state.overlay_held = overlay;
 
-    /* A step press moves one frame; held, it steps every frame after a while. */
-    const bool step = (state.active || paused) && (KEY(PERIOD) || (state.active && pressed(g, RECOMP_INPUT_ANALOG_BLACK)));
-    const uint64_t now = SDL_GetTicks();
-    if (step && !state.step_held) { recomp_scene_freeze_step(); state.step_since = now; }
-    else if (step && now - state.step_since >= STEP_REPEAT_AFTER_MS) recomp_scene_freeze_step();
+    /* A step press moves one frame; held, it steps every frame after a while.
+       Photo mode holds the frame, so a step waits until it is left. */
+    const bool step = (state.active || paused) && KEY(PERIOD);
+    if (recomp_free_camera_photo_allows_scene(&state.photo)) {
+        if (step && !state.step_held) { recomp_scene_freeze_step(); state.step_since = now; }
+        else if (step && now - state.step_since >= STEP_REPEAT_AFTER_MS) recomp_scene_freeze_step();
+        if (rb_tap || rb_repeat) recomp_scene_freeze_step();
+    }
     state.step_held = step;
 
     /* F12 anywhere, the d-pad's right while flying (the right arrow, which
@@ -337,7 +419,14 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     /* Sampled while the camera is away too, so a drag never spans it. */
     float dx, dy;
     const bool dragging = recomp_input_host_mouse_drag(&dx, &dy);
-    if (!state.active) { *g = raw; return; }
+    if (!state.active) {
+        /* A pad that left photo mode still holds its Back down: DOA3 resets
+           training and skips cutscenes on it, so the game gets it back when the
+           button is let go. */
+        if (recomp_free_camera_photo_holds_pad(&state.photo)) memset(g, 0, sizeof *g);
+        else *g = raw;
+        return;
+    }
 
     const bool cycle = KEY(C) || pressed(g, RECOMP_INPUT_ANALOG_X);
     if (cycle && !state.cycle_held) state.cycle_pending = true;
@@ -356,7 +445,8 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     state.aim_held = aim;
 
     /* Swimsuits: the d-pad's up / down or = / -. Held, it repeats after
-       350 ms, faster the longer it is held. */
+       350 ms, faster the longer it is held. Photo mode keeps the scene as it
+       is, so a costume change waits until it is left. */
     const int dir = ((KEY(EQUALS) || (g->buttons & XBOX_DPAD_UP)) ? 1 : 0) -
         ((KEY(MINUS) || (g->buttons & XBOX_DPAD_DOWN)) ? 1 : 0);
     if (dir != 0) {
@@ -366,7 +456,8 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
             state.suit_hold.last = now;
             steps = now - state.suit_hold.since > 3500u ? 10 : now - state.suit_hold.since > 1500u ? 3 : 1;
         }
-        if (steps) recomp_costume_inject_browse(state.chosen & 1u, dir * steps);
+        if (steps && recomp_free_camera_photo_allows_scene(&state.photo))
+            recomp_costume_inject_browse(state.chosen & 1u, dir * steps);
     }
     state.suit_hold.dir = dir;
 
@@ -465,6 +556,25 @@ void recomp_free_camera_build(void (*original)(void))
         return;
     }
     ++state.builds;
+    /* Photo mode left last sample: hand the camera back and thaw the scene. */
+    if (recomp_free_camera_photo_take_leave(&state.photo)) {
+        fprintf(stderr, "recomp free camera: photo mode off\n");
+        set_active(false);
+        original();
+        return;
+    }
+    if (state.photo_at && state.builds == state.photo_at && !state.photo.active) {
+        state.photo_at = 0;
+        recomp_free_camera_enter_photo();
+    }
+    /* Test hook: RECOMP_FREE_CAMERA_PHOTO_EXIT_AT=<frame> leaves photo mode at
+       that presented frame, as F2 or Back does. */
+    if (state.photo_exit_at && recomp_d3d_frame_adapter_swap_counter() >= state.photo_exit_at &&
+        recomp_free_camera_photo_request_leave(&state.photo)) {
+        state.photo_exit_at = 0;
+        fprintf(stderr, "recomp free camera: leaving photo mode at frame %u\n",
+            recomp_d3d_frame_adapter_swap_counter());
+    }
     if (state.take_at && state.builds == state.take_at && !state.active) set_active(true);
     if (state.freeze_at && recomp_d3d_frame_adapter_swap_counter() >= state.freeze_at) {
         state.freeze_at = 0;
