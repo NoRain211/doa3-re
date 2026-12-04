@@ -78,8 +78,16 @@ if (-not (Test-Path $disc)) {
 # The swimsuit switch: DOAXBV swimsuits built from the player's DOAXBV disc
 # (an .iso or its extracted folder). On unless the launcher turned it off.
 $swimsuits = $true
+$saved = $null
 try { $saved = Get-Content (Join-Path $root 'private\launcher.json') -Raw -ErrorAction Stop | ConvertFrom-Json
       if ($null -ne $saved.swimsuits) { $swimsuits = [bool]$saved.swimsuits } } catch {}
+if (-not $env:RECOMP_KEYBOARD_PORT -and $saved -and $null -ne $saved.keyboardPort) {
+    $kbPort = [Math]::Min([Math]::Max([int]$saved.keyboardPort, 0), 3)
+    $env:RECOMP_KEYBOARD_PORT = "$kbPort"
+}
+if (-not $env:RECOMP_KEYBOARD_SETTINGS) {
+    $env:RECOMP_KEYBOARD_SETTINGS = Join-Path $root 'private\keyboard.json'
+}
 if ($swimsuits -and -not $env:RECOMP_DOAXBV_DISC) {
     $doaxbvFile = Join-Path $root 'private\doaxbv-path.txt'
     $remembered = if (Test-Path $doaxbvFile) { (Get-Content $doaxbvFile -TotalCount 1).Trim() }

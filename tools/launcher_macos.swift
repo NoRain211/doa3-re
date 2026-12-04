@@ -170,6 +170,8 @@ final class LauncherView: NSView {
     let startFavorite = Row("Start In Favorite", "Each fighter starts in her first favorite (L3 + X / B)",
                             ["Off", "On"], boolSetting("swimsuit_start_favorite") ? 1 : 0)
     let disc = Row("DOAXBV Disc", "")
+    let keyboardPort = Row("Keyboard Player", "Which player port the keyboard controls when a controller is also plugged in",
+                           ["P1", "P2", "P3", "P4"], max(0, min(3, intSetting("keyboardPort", 0))))
     let chooseGame = Row("DOA3 Disc", "")
     let movies = Row("Movies", "Off saves 3.4 GB; the game then skips every movie", ["Off", "On"], boolSetting("movies", true) ? 1 : 0)
     let playRow = Row("Start Game", "Saves these settings and starts the game")
@@ -184,8 +186,8 @@ final class LauncherView: NSView {
         Page(name: "VIDEO", info: "Sets resolution, anti-aliasing and screen shape",
              rows: [resolution, msaa, screen]),
         Page(name: "AUDIO", info: "Sets the master volume", rows: [volume]),
-        Page(name: "GAMEPLAY", info: "Chooses the free camera and the DOAXBV swimsuits",
-             rows: [freeCamera, swimsuits, startFavorite, disc]),
+        Page(name: "GAMEPLAY", info: "Chooses the free camera, DOAXBV swimsuits and keyboard port",
+             rows: [freeCamera, swimsuits, startFavorite, disc, keyboardPort]),
         Page(name: "UPDATE", info: "Checks GitHub for a newer release and installs it", rows: [updateRow, checkAtStart]),
     ]
     // Focus is on the page tabs, or (inPage) on the current page's row. It opens on Start Game, or
@@ -439,6 +441,7 @@ final class LauncherView: NSView {
             "volume": volumes[volume.index],
             "screen": screen.index == 3 ? ultrawideShape() : screens[screen.index],
             "free_camera": freeCamera.index == 1,
+            "keyboardPort": keyboardPort.index,
             "check_updates": checkAtStart.index == 1,
             // Without an installed version the saved pick stays.
             "version": versionName.isEmpty ? settings["version"] as? String ?? "" : versionName,

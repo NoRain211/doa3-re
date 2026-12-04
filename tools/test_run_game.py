@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from package_test import build_launchers
-from run_game import chosen_version, installed_versions, keyboard_map, main, runner
+from run_game import chosen_version, installed_versions, keyboard_map, launcher_settings, main, runner
 
 
 class KeyboardMapTests(unittest.TestCase):
@@ -33,6 +33,18 @@ class KeyboardMapTests(unittest.TestCase):
     def test_l3_binds_like_a_button(self):
         self.bind('{"l3": "T"}')
         self.assertEqual(keyboard_map(), "l3=54")
+
+    def test_empty_string_unbinds_a_button(self):
+        self.bind('{"a": "Space", "y": ""}')
+        self.assertEqual(keyboard_map(), "a=20,y=0")
+
+    def test_launcher_settings_reads_and_clamps_keyboard_port(self):
+        (self.root / "private/launcher.json").write_text('{"keyboardPort": 2}', encoding="utf-8")
+        self.assertEqual(launcher_settings()["RECOMP_KEYBOARD_PORT"], "2")
+        (self.root / "private/launcher.json").write_text('{"keyboardPort": 9}', encoding="utf-8")
+        self.assertEqual(launcher_settings()["RECOMP_KEYBOARD_PORT"], "3")
+        (self.root / "private/launcher.json").write_text('{"keyboardPort": -1}', encoding="utf-8")
+        self.assertEqual(launcher_settings()["RECOMP_KEYBOARD_PORT"], "0")
 
     def test_absent_file_binds_nothing(self):
         self.assertEqual(keyboard_map(), "")
@@ -172,6 +184,23 @@ class InstalledVersionTests(unittest.TestCase):
                 patch("builtins.print"):
             self.assertEqual(main(), 0)
         self.assertEqual(calls[1][0], str(runner(usa)))
+
+    def test_keyboard_port_cli_and_settings_env_are_passed_to_runner(self):
+        usa = self.install("USA 3.0", "play-disc", "build/recomp-program")
+        captured = {}
+
+        def run(command, **kwargs):
+            captured["command"] = command
+            captured["env"] = kwargs["env"]
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch("sys.argv", ["run_game.py", "--keyboard-port", "3"]), patch("run_game.subprocess.run", run), \
+                patch("run_game.play_disc", lambda version: self.root / "private" / version["play_disc"]), \
+                patch("builtins.print"):
+            self.assertEqual(main(), 0)
+        self.assertEqual(captured["command"][0], str(runner(usa)))
+        self.assertEqual(captured["env"]["RECOMP_KEYBOARD_PORT"], "3")
+        self.assertEqual(captured["env"]["RECOMP_KEYBOARD_SETTINGS"], str(self.root / "private" / "keyboard.json"))
 
     def test_nothing_built_plays_nothing(self):
         self.assertIsNone(chosen_version())

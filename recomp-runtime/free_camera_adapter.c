@@ -282,11 +282,12 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     }
     /* Not flying, the game still gets the keys' buttons. */
     RecompInputGamepad raw = *g;
-    leave_out_keys(g);
+    const bool kb_here = port == recomp_input_host_keyboard_port();
+    if (kb_here) leave_out_keys(g);
     const bool r3 = (stick_clicks & XBOX_RIGHT_THUMB) != 0u;
     /* Tab presses L3 for the swimsuit menu; a key is not a pad. */
-    RecompInputGamepad keys;
-    recomp_input_host_keyboard_buttons(&keys);
+    RecompInputGamepad keys = {0};
+    if (kb_here) recomp_input_host_keyboard_buttons(&keys);
     const uint16_t pad_clicks = (uint16_t)(stick_clicks & ~keys.buttons);
     bool any_pad = g->buttons != 0u || pad_clicks != 0u || stick(g->thumb_lx) || stick(g->thumb_ly) ||
         stick(g->thumb_rx) || stick(g->thumb_ry);

@@ -609,6 +609,7 @@ int main(int argc, char **argv)
     std::string ramHashPath;
     bool inputStartPulseEnabled = false;
     bool vsyncPresent = false;
+    int keyboardPortArg = -1;
     RecompNetplayLaunch netplayLaunch;
     std::string replayPath;
     std::vector<std::uint64_t> inputStartPulsePolls;
@@ -631,7 +632,8 @@ std::vector<AnalogPulse> inputAnalogPulses;
             arg == "--input-paused-analog-file" || arg == "--input-record" ||
             arg == "--input-replay" || arg == "--ram-hash-log" ||
             arg == "--netplay-host" || arg == "--netplay-delay" ||
-            arg == "--netplay-join" || arg == "--replay";
+            arg == "--netplay-join" || arg == "--replay" ||
+            arg == "--keyboard-port";
 
         if (wantsValue && i + 1 >= argc) {
             std::cerr << "recomp runner: " << arg << " needs a value\n";
@@ -668,6 +670,13 @@ std::vector<AnalogPulse> inputAnalogPulses;
             netplayLaunch.join = argv[++i];
         } else if (arg == "--replay") {
             replayPath = argv[++i];
+        } else if (arg == "--keyboard-port") {
+            const std::string value = argv[++i];
+            if (value.size() != 1u || value[0] < '0' || value[0] > '3') {
+                std::cerr << "recomp runner: invalid --keyboard-port '" << value << "' (expected 0-3)\n";
+                return 64;
+            }
+            keyboardPortArg = value[0] - '0';
         } else if (arg == "--input-wait-after-poll") {
             const std::string value = argv[++i];
             if (!parsePositiveU64(value, inputWaitAfterPoll) ||
@@ -1083,6 +1092,9 @@ std::vector<AnalogPulse> inputAnalogPulses;
     /* The guest Swap seam paces updates independently of the host
        monitor. --vsync additionally synchronizes presentation to scanout. */
     recomp_d3d_presenter_set_immediate_present(!vsyncPresent);
+    if (keyboardPortArg >= 0) {
+        recomp_input_host_set_keyboard_port(static_cast<std::uint32_t>(keyboardPortArg));
+    }
     RecompInputSampleSource inputSource = recomp_input_host_sample;
     if (inputStartPulseEnabled) {
         recomp_input_pulse_source_init(
@@ -1143,6 +1155,7 @@ std::vector<AnalogPulse> inputAnalogPulses;
     bootGuest();
     return 0;
 #else
+    (void)keyboardPortArg;
     // A full program initializes saves on each boot instead.
     if (!recomp_save_initialize(recomp_disc_root_path)) {
         std::cerr << "recomp runner: save recovery failed; guest not started\n";
