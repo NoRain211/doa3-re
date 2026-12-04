@@ -78,6 +78,42 @@ static int keymap(void)
     recomp_input_host_typing_buttons(&keys);
     CHECK(keys.buttons == 0u && keys.analog_buttons[RECOMP_INPUT_ANALOG_A] == 0x20u);
     CHECK(keys.analog_buttons[RECOMP_INPUT_ANALOG_X] == 0x20u && keys.analog_buttons[RECOMP_INPUT_ANALOG_LTRIG] == 0xffu);
+    /* Binding query, lookup and rebind with conflict swap. */
+    CHECK(strcmp(recomp_input_host_binding_name(RECOMP_INPUT_BIND_A), "a") == 0);
+    CHECK(strcmp(recomp_input_host_binding_name(RECOMP_INPUT_BIND_L3), "l3") == 0);
+    CHECK(recomp_input_host_binding_name(RECOMP_INPUT_BIND_COUNT) == NULL);
+    CHECK(recomp_input_host_source(false, "space") == 0x20);
+    CHECK(strcmp(recomp_input_host_source_name(false, 0x20), "Space") == 0);
+    CHECK(recomp_input_host_source(false, "F11") == -1);
+    CHECK(recomp_input_host_bound(RECOMP_INPUT_BIND_A, false) == 0x20);
+    CHECK(recomp_input_host_bound(RECOMP_INPUT_BIND_Y, false) == -1);
+    /* Rebinding A to B's key ('X') swaps B to A's old key (Space). */
+    recomp_input_host_bind(RECOMP_INPUT_BIND_A, false, 'X');
+    CHECK(recomp_input_host_bound(RECOMP_INPUT_BIND_A, false) == 'X');
+    CHECK(recomp_input_host_bound(RECOMP_INPUT_BIND_B, false) == 0x20);
+    /* Keyboard player port assignment: moving the keyboard to P2 drives port 1
+       and leaves port 0 disconnected when no physical pad is on port 0. */
+    recomp_input_host_test_key(0x5au, SDL_SCANCODE_Z, false);
+    recomp_input_host_test_key(0x0du, SDL_SCANCODE_RETURN, false);
+    recomp_input_host_test_key(0x53u, SDL_SCANCODE_S, false);
+    recomp_input_host_test_key(0x20u, SDL_SCANCODE_SPACE, false);
+    recomp_input_host_test_key(0x74u, SDL_SCANCODE_F5, false);
+    recomp_input_host_test_key(0x31u, SDL_SCANCODE_1, false);
+    recomp_input_host_bind(RECOMP_INPUT_BIND_A, false, -1);
+    CHECK(recomp_input_host_bound(RECOMP_INPUT_BIND_A, false) == 'Z');
+    recomp_input_host_set_keyboard_port(1u);
+    CHECK(recomp_input_host_keyboard_port() == 1u);
+    recomp_input_host_set_keyboard_port(99u);
+    CHECK(recomp_input_host_keyboard_port() == 1u);
+    recomp_input_host_test_key(0x5au, SDL_SCANCODE_Z, true);
+    const bool p0 = recomp_input_host_sample(0u, &pad);
+    CHECK(p0 == recomp_input_host_pad_connected(0u) && pad.analog_buttons[RECOMP_INPUT_ANALOG_A] == 0u);
+    CHECK(recomp_input_host_sample(1u, &pad) && pad.analog_buttons[RECOMP_INPUT_ANALOG_A] == 0x20u);
+    CHECK(recomp_input_host_prompt_mode() == RECOMP_INPUT_PROMPT_KEYBOARD);
+    recomp_input_host_test_key(0x5au, SDL_SCANCODE_Z, false);
+    recomp_input_host_set_keyboard_port(0u);
+    CHECK(recomp_input_host_sample(0u, &pad) &&
+          recomp_input_host_sample(1u, &pad) == recomp_input_host_pad_connected(1u));
     puts("input host keymap: ok");
     return 0;
 }
@@ -127,11 +163,56 @@ static int keyboard_menu(void)
     return 0;
 }
 
+/* CMake runs this with RECOMP_KEYBOARD_PORT=2 and RECOMP_TEST_FOCUSED=1:
+   verifies JSON file loading (including unbound "" and conflict clearing)
+   and startup keyboard port selection from the environment. */
+static int keyboard_json(void)
+{
+    CHECK(recomp_input_host_keyboard_port() == 2u);
+    const char *path = "recomp_input_host_keyboard_test.json";
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL);
+    fputs("{\n  \"a\": \"Space\",\n  \"b\": \"\",\n  \"x\": \"S\",\n  \"l3\": \"T\",\n  \"unknown\": \"Z\"\n}\n", file);
+    fclose(file);
+    CHECK(recomp_input_host_load_keyboard_settings(path));
+    remove(path);
+    CHECK(recomp_input_host_bound(RECOMP_INPUT_BIND_A, false) == 0x20);
+    CHECK(recomp_input_host_bound(RECOMP_INPUT_BIND_B, false) == -1);
+    CHECK(recomp_input_host_bound(RECOMP_INPUT_BIND_X, false) == 'S');
+    CHECK(recomp_input_host_bound(RECOMP_INPUT_BIND_Y, false) == -1);
+    CHECK(recomp_input_host_bound(RECOMP_INPUT_BIND_L3, false) == 'T');
+
+    /* Malformed JSON is refused and leaves loaded bindings intact. */
+    file = fopen(path, "wb");
+    CHECK(file != NULL);
+    fputs("{\"a\":", file);
+    fclose(file);
+    CHECK(!recomp_input_host_load_keyboard_settings(path));
+    remove(path);
+    CHECK(recomp_input_host_bound(RECOMP_INPUT_BIND_A, false) == 0x20);
+
+    RecompInputGamepad pad;
+    recomp_input_host_test_key(0x20u, SDL_SCANCODE_SPACE, true);
+    recomp_input_host_test_key(0x54u, SDL_SCANCODE_T, true);
+    CHECK(recomp_input_host_sample(0u, &pad) == recomp_input_host_pad_connected(0u) &&
+          pad.analog_buttons[RECOMP_INPUT_ANALOG_A] == 0u);
+    CHECK(recomp_input_host_sample(1u, &pad) == recomp_input_host_pad_connected(1u) &&
+          pad.analog_buttons[RECOMP_INPUT_ANALOG_A] == 0u);
+    CHECK(recomp_input_host_sample(2u, &pad));
+    CHECK(pad.analog_buttons[RECOMP_INPUT_ANALOG_A] == 0x20u && (pad.buttons & 0x0040u) != 0u);
+    CHECK(recomp_input_host_prompt_mode() == RECOMP_INPUT_PROMPT_KEYBOARD);
+    recomp_input_host_test_key(0x20u, SDL_SCANCODE_SPACE, false);
+    recomp_input_host_test_key(0x54u, SDL_SCANCODE_T, false);
+    puts("input host keyboard json: ok");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1)
         return strcmp(argv[1], "alt-enter") == 0 ? alt_enter() :
-            strcmp(argv[1], "keyboard-menu") == 0 ? keyboard_menu() : keymap();
+            strcmp(argv[1], "keyboard-menu") == 0 ? keyboard_menu() :
+            strcmp(argv[1], "keyboard-json") == 0 ? keyboard_json() : keymap();
     /* Only the virtual gamepads below may be visible. */
     const char *drivers[] = {SDL_HINT_JOYSTICK_HIDAPI, SDL_HINT_JOYSTICK_RAWINPUT,
         SDL_HINT_XINPUT_ENABLED, SDL_HINT_JOYSTICK_WGI, SDL_HINT_JOYSTICK_DIRECTINPUT,
@@ -139,13 +220,19 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < sizeof drivers / sizeof drivers[0]; ++i) SDL_SetHint(drivers[i], "0");
     CHECK(SDL_Init(SDL_INIT_GAMEPAD));
 
+    RecompInputGamepad pad;
+    /* No physical gamepad yet: prompt mode is keyboard. */
+    CHECK(recomp_input_host_sample(0u, &pad));
+    CHECK(!recomp_input_host_pad_connected(0u));
+    CHECK(recomp_input_host_prompt_mode() == RECOMP_INPUT_PROMPT_KEYBOARD);
+
     SDL_JoystickID first_id, second_id;
     SDL_Joystick *first = attach(0u, &first_id);
     CHECK(first != NULL);
 
-    RecompInputGamepad pad;
     /* SDL discards the first jump of an axis that starts at an extreme (triggers). */
     CHECK(recomp_input_host_sample(0u, &pad));
+    CHECK(recomp_input_host_pad_connected(0u));
     CHECK(!recomp_input_host_sample(1u, &pad));
     SDL_SetJoystickVirtualButton(first, SDL_GAMEPAD_BUTTON_SOUTH, true);
     SDL_SetJoystickVirtualButton(first, SDL_GAMEPAD_BUTTON_NORTH, true);
@@ -157,6 +244,8 @@ int main(int argc, char **argv)
     SDL_SetJoystickVirtualAxis(first, SDL_GAMEPAD_AXIS_RIGHTX, 1000);
 
     CHECK(recomp_input_host_sample(0u, &pad));
+    CHECK(recomp_input_host_prompt_mode() == RECOMP_INPUT_PROMPT_XBOX);
+    CHECK(!recomp_input_host_playstation_pad());
     CHECK(pad.buttons == 0x0014u); /* START | DPAD_LEFT */
     CHECK(pad.analog_buttons[RECOMP_INPUT_ANALOG_A] == 0x20u); /* a light press */
     CHECK(pad.analog_buttons[RECOMP_INPUT_ANALOG_Y] == 0x20u);

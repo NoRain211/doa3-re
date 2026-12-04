@@ -33,12 +33,13 @@ const int kHeights[] = {480, 720, 1080, 1440, 2160};
 const int kSamples[] = {1, 2, 4, 8};
 const char *const kScreens[] = {"4:3", "16:9", "16:10", "ULTRAWIDE"};
 const int kVolumes[] = {100, 75, 50, 25, 0};
+const char *const kKeyboardPorts[] = {"P1", "P2", "P3", "P4"};
 
 // Tab names are short: all five must fit the 320-pixel panel.
 // Every item before CHOOSE_ISO is a setting with choices; the rest are buttons, so they come last and have no choice count.
-enum Item { RESOLUTION, MSAA, VOLUME, WIDESCREEN, FREE_CAMERA, SWIMSUITS, START_FAVORITE, CHECK_UPDATES, MOVIES, VERSION,
+enum Item { RESOLUTION, MSAA, VOLUME, WIDESCREEN, FREE_CAMERA, SWIMSUITS, START_FAVORITE, KEYBOARD_PORT, CHECK_UPDATES, MOVIES, VERSION,
             CHOOSE_ISO, CHOOSE_FOLDER, BUILD, UPDATE, PLAY, ITEM_COUNT };
-const char *kLabels[] = {"RESOLUTION", "MSAA", "VOLUME", "SCREEN", "FREE CAMERA", "SWIMSUITS", "START IN FAVORITE", "CHECK AT START",
+const char *kLabels[] = {"RESOLUTION", "MSAA", "VOLUME", "SCREEN", "FREE CAMERA", "SWIMSUITS", "START IN FAVORITE", "KEYBOARD PLAYER", "CHECK AT START",
                          "MOVIES", "VERSION", "DISC ISO", "DISC FOLDER", "BUILD", "UPDATE", "START GAME"};
 // Each row's information line; the panel shows two lines of it.
 const char *kRowInfo[] = {"Sets the render resolution. 480p opens in a window",
@@ -48,6 +49,7 @@ const char *kRowInfo[] = {"Sets the render resolution. 480p opens in a window",
                           "In game, F1 or a right-stick click flies the camera; P freezes",
                           "In a fight, click L3: LB / LT P1, RB / RT P2, X / B favorite",
                           "Each fighter starts in her first favorite (L3 + X / B)",
+                          "Which player port the keyboard controls when a controller is also plugged in",
                           "Looks for a newer release when the launcher opens",
                           "Off saves 3.4 GB; the game then skips every movie",
                           "The version START GAME plays; each keeps its own saves",
@@ -61,7 +63,7 @@ static_assert(std::size(kRowInfo) == ITEM_COUNT, "kRowInfo needs one line per It
 
 // How many values each setting steps through, before the buttons.
 const int kCounts[] = {static_cast<int>(std::size(kHeights)), static_cast<int>(std::size(kSamples)),
-    static_cast<int>(std::size(kVolumes)), static_cast<int>(std::size(kScreens)), 2, 2, 2, 2, 2,
+    static_cast<int>(std::size(kVolumes)), static_cast<int>(std::size(kScreens)), 2, 2, 2, 4, 2, 2,
     0}; // VERSION: count() gives the installed versions
 static_assert(std::size(kCounts) == CHOOSE_ISO, "kCounts needs one count per setting");
 
@@ -71,7 +73,7 @@ const Page kPages[] = {
     {"VIDEO", "Sets resolution, anti-aliasing and screen shape", {RESOLUTION, MSAA, WIDESCREEN}},
     {"AUDIO", "Sets the master volume", {VOLUME}},
     {"GAMEPLAY", "Swimsuits need your DOAXBV disc: an .iso in private/ or doaxbv-path.txt",
-     {FREE_CAMERA, SWIMSUITS, START_FAVORITE}},
+     {FREE_CAMERA, SWIMSUITS, START_FAVORITE, KEYBOARD_PORT}},
     {"UPDATE", "Checks GitHub for a newer release and installs it", {UPDATE, CHECK_UPDATES}},
 };
 constexpr int kPageCount = static_cast<int>(std::size(kPages)), kGamePage = 0, kUpdatePage = 4;
@@ -88,6 +90,7 @@ struct Settings {
     bool free_camera = false;  // F1, ` or the right stick's click takes the camera
     bool swimsuits = true;   // DOAXBV swimsuits from private/doaxbv-path.txt or an .iso in private/
     bool start_favorite = false;
+    int keyboard_port = 0;     // 0..3 (P1..P4)
     bool check_updates = true; // look for a newer release when the launcher opens
     bool movies = true;        // the build installs the disc's movies (3.4 GB)
     std::string version;       // the installed version START GAME plays
@@ -165,6 +168,10 @@ Settings loadSettings(const std::string &path)
     if (jsonValue(text, "free_camera", value)) settings.free_camera = value == "true";
     if (jsonValue(text, "swimsuits", value)) settings.swimsuits = value != "false";
     if (jsonValue(text, "swimsuit_start_favorite", value)) settings.start_favorite = value == "true";
+    if (jsonValue(text, "keyboardPort", value)) {
+        const int port = std::atoi(value.c_str());
+        settings.keyboard_port = port >= 0 && port < 4 ? port : 0;
+    }
     if (jsonValue(text, "check_updates", value)) settings.check_updates = value != "false";
     if (jsonValue(text, "movies", value)) settings.movies = value != "false";
     settings.version = jsonText(text, "version", "");
@@ -180,6 +187,7 @@ bool saveSettings(const std::string &path, const Settings &settings)
          << ",\n  \"free_camera\": " << (settings.free_camera ? "true" : "false")
          << ",\n  \"swimsuits\": " << (settings.swimsuits ? "true" : "false")
          << ",\n  \"swimsuit_start_favorite\": " << (settings.start_favorite ? "true" : "false")
+         << ",\n  \"keyboardPort\": " << (settings.keyboard_port & 3)
          << ",\n  \"movies\": " << (settings.movies ? "true" : "false")
          << ",\n  \"check_updates\": " << (settings.check_updates ? "true" : "false")
          << ",\n  \"version\": \"" << settings.version << "\"\n}\n";
@@ -305,6 +313,7 @@ struct Launcher {
         case MSAA: return kSamples[choice[item]] == 1 ? "OFF" : std::to_string(kSamples[choice[item]]) + "X";
         case VOLUME: return kVolumes[choice[item]] == 0 ? "MUTE" : std::to_string(kVolumes[choice[item]]) + "%";
         case WIDESCREEN: return kScreens[choice[item]];
+        case KEYBOARD_PORT: return kKeyboardPorts[choice[item] & 3];
         case VERSION: return versions.empty() ? "NONE" : upper(versions[choice[item]].name);
         case CHOOSE_ISO:
         case CHOOSE_FOLDER: return "CHOOSE";
@@ -858,6 +867,7 @@ int main(int argc, char **argv)
     launcher.choice[FREE_CAMERA] = settings.free_camera ? 1 : 0;
     launcher.choice[SWIMSUITS] = settings.swimsuits ? 1 : 0;
     launcher.choice[START_FAVORITE] = settings.start_favorite ? 1 : 0;
+    launcher.choice[KEYBOARD_PORT] = settings.keyboard_port & 3;
     launcher.choice[CHECK_UPDATES] = settings.check_updates ? 1 : 0;
     launcher.choice[MOVIES] = settings.movies ? 1 : 0;
     launcher.chooseVersion(settings.version);
@@ -994,6 +1004,7 @@ int main(int argc, char **argv)
         settings.free_camera = launcher.choice[FREE_CAMERA] != 0;
         settings.swimsuits = launcher.choice[SWIMSUITS] != 0;
         settings.start_favorite = launcher.choice[START_FAVORITE] != 0;
+        settings.keyboard_port = launcher.choice[KEYBOARD_PORT] & 3;
         settings.check_updates = launcher.choice[CHECK_UPDATES] != 0;
         settings.movies = launcher.choice[MOVIES] != 0;
         // Play, and the next start, keep the version the row shows; without one the saved name stays.
