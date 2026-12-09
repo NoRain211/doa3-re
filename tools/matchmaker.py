@@ -50,6 +50,9 @@ def header(kind):
     return MAGIC + bytes((VERSION, kind))
 
 
+RELAY_HEAD = header(RELAY)  # what every relayed packet starts with, before the receiver's nonce
+
+
 def is_v6(address):
     return ":" in address[0]
 
@@ -83,6 +86,34 @@ def over(counts, address, cap):
     return counts[address] > cap
 
 
+def count_at(counts, address, change):
+    """Keeps a per-address count of a table's entries, so a cap check never scans the table."""
+    left = counts.get(address, 0) + change
+    if left > 0:
+        counts[address] = left
+    else:
+        counts.pop(address, None)
+
+
+def expire_prefix(table, is_expired, drop=None):
+    """Drops expired entries from the front of an oldest-first dict, stopping at the first live one."""
+    expired = []
+    for key, value in table.items():
+        if not is_expired(value):
+            break
+        expired.append(key)
+    for key in expired:
+        if drop is None:
+            del table[key]
+        else:
+            drop(key)
+
+
+def to_back(table, key):
+    """Moves an entry to the end of a dict, which keeps it ordered by when each entry was last refreshed."""
+    table[key] = table.pop(key)
+
+
 class Room:
     def __init__(self, room_id, host, now):
         self.id, self.host, self.born = room_id, host, now
@@ -93,18 +124,20 @@ class Pair:
     def __init__(self, other, nonce, now):
         self.other, self.nonce, self.used = other, nonce, now  # nonce: this end's, which packets to it echo
         self.second, self.count = int(now), 0
+        self.cookie_cache = None  # (epoch, endpoint, cookie, previous): RELAYs of this end do not hash each packet
 
 
 class Matchmaker:
     def __init__(self, random_id=lambda: int.from_bytes(os.urandom(4), "big"), relay_only=False):
-        self.rooms = {}  # by the host's public endpoint
+        self.rooms = {}  # by the host's public endpoint, least recently heard first
         self.by_id = {}
-        self.pairs = {}  # by endpoint, both ways
+        self.pairs = {}  # by endpoint, both ways, least recently relayed first (to the second)
+        self.rooms_at, self.pairs_at = {}, {}  # entries of each table per address
         self.claims = {}  # the room each joining address holds; one each, so one address cannot hide the list
         self.join_counts = {}  # JOINs per address since the last sweep
         self.relay_counts = {}  # RELAYs per address since the last sweep
         self.addr6_counts = {}  # ADDR6s per address since the last sweep
-        self.v6 = {}  # a client's IPv6 endpoint by its nonce, proven by a cookie, and when it last said it
+        self.v6 = {}  # a client's IPv6 endpoint by its nonce, proven by a cookie, and when it last said it; oldest first
         self.room_counts, self.minute = {}, None  # rooms each address opened this minute
         self.random_id = random_id
         self.relay_only = relay_only  # players never learn each other's address
@@ -128,12 +161,8 @@ class Matchmaker:
         if len(data) < ASKED or not sizes.get(kind):
             return []
         # A forged sender address never sees its cookie, so nothing it asks for is stored.
-        epoch = int(now // COOKIE_SECONDS)
-        fresh = self.cookie(sender, epoch)
-        refresh = [(header(COOKIE) + nonce + fresh, sender)]
-        if hmac.compare_digest(cookie, fresh):
-            refresh = []
-        elif not hmac.compare_digest(cookie, self.cookie(sender, epoch - 1)):
+        valid, refresh = self.check_cookie(sender, cookie, nonce, now, self.pairs.get(sender) if kind == RELAY else None)
+        if not valid:
             return refresh
         if kind == HOST:
             return self.host(body, sender, nonce, now) + refresh
@@ -146,13 +175,36 @@ class Matchmaker:
             # shortcut: counted per address, so one /64 can fill the table; cap by prefix if that matters.
             # A full table still refreshes what it holds, so a flood of new nonces cannot expire everyone's.
             if not over(self.addr6_counts, sender[0], ADDR6_PER_SECOND) and (nonce in self.v6 or len(self.v6) < 2 * MAX_ROOMS):
+                self.v6.pop(nonce, None)  # re-added last, so the table stays oldest first
                 self.v6[nonce] = (sender, now)
             return refresh
         return self.relay(body, sender, now) + refresh
 
+    def check_cookie(self, sender, cookie, nonce, now, pair):
+        """(whether the cookie is good, the answers giving this minute's cookie when it is not the current one).
+
+        pair, the sender's own when it has one, keeps the hashes: a relayed stream sends the same cookie all minute."""
+        epoch = int(now // COOKIE_SECONDS)
+        cached = pair.cookie_cache if pair is not None else None
+        if cached is None or cached[0] != epoch or cached[1] != sender:
+            # The minute rolled over at the same endpoint: its cookie is the previous one now.
+            previous = cached[2] if cached is not None and cached[0] == epoch - 1 and cached[1] == sender else None
+            cached = (epoch, sender, self.cookie(sender, epoch), previous)
+            if pair is not None:
+                pair.cookie_cache = cached
+        fresh = cached[2]
+        if hmac.compare_digest(cookie, fresh):
+            return True, []
+        previous = cached[3]
+        if previous is None:
+            previous = self.cookie(sender, epoch - 1)
+            if pair is not None:
+                pair.cookie_cache = cached[:3] + (previous,)
+        return hmac.compare_digest(cookie, previous), [(header(COOKIE) + nonce + fresh, sender)]
+
     def cookie(self, sender, epoch):
         """The first bytes of an HMAC of the sender's endpoint and a minute's epoch, which only the server can make."""
-        return hmac.new(self.secret, endpoint(sender) + struct.pack(">q", epoch), hashlib.sha256).digest()[:TOKEN]
+        return hmac.digest(self.secret, endpoint(sender) + struct.pack(">q", epoch), "sha256")[:TOKEN]
 
     def host(self, body, sender, nonce, now):
         digest, delay, is_open, length, name, lan, rtt = HOST_BODY.unpack(body)
@@ -160,8 +212,7 @@ class Matchmaker:
             return []
         room = self.rooms.get(sender)
         if room is None:
-            same_address = sum(1 for host in self.rooms if host[0] == sender[0])
-            if (len(self.rooms) >= MAX_ROOMS or same_address >= ROOMS_PER_ADDRESS or
+            if (len(self.rooms) >= MAX_ROOMS or self.rooms_at.get(sender[0], 0) >= ROOMS_PER_ADDRESS or
                     over(self.room_counts, sender[0], NEW_ROOMS_PER_MINUTE)):
                 return []
             # From the endpoint and nonce alone: after a restart the room has its id again, so its joiner can ask again.
@@ -169,6 +220,9 @@ class Matchmaker:
             while room_id == 0 or room_id in self.by_id:
                 room_id = self.random_id()
             room = self.rooms[sender] = self.by_id[room_id] = Room(room_id, sender, now)
+            count_at(self.rooms_at, sender[0], 1)
+        else:
+            to_back(self.rooms, sender)  # heard again, so it expires after the rooms heard earlier
         room.digest, room.delay, room.open = digest, delay, is_open != 0
         room.name, room.lan, room.nonce, room.seen = name[:length], lan_endpoint(lan), nonce, now
         room.rtt = rtt  # the host's own HOST to HOSTED in ms, 0 unknown; joiners add theirs for an estimate
@@ -192,9 +246,8 @@ class Matchmaker:
         room = self.by_id.get(room_id)
         # A joiner asks again until it hears; its own claim answers again.
         claimed = room is not None and room.claimed_until > now and room.claimer != sender
-        # The pair count scans every pair, so it runs only for a join that would otherwise pass.
         if (length > NAME or room is None or room.digest != digest or not room.open or claimed or
-                sender not in self.pairs and sum(1 for end in self.pairs if end[0] == sender[0]) >= PAIRS_PER_ADDRESS):
+                sender not in self.pairs and self.pairs_at.get(sender[0], 0) >= PAIRS_PER_ADDRESS):
             return [(header(GONE) + nonce + struct.pack(">I", room_id), sender)]
         if room.claimer != sender or room.claimed_until <= now:
             held = self.claims.get(sender[0])
@@ -203,8 +256,8 @@ class Matchmaker:
             self.claims[sender[0]] = room
             room.claimed_until, room.claimer = now + CLAIM_SECONDS, sender
             self.joins += 1
-        self.pairs[sender] = Pair(room.host, nonce, now)
-        self.pairs[room.host] = Pair(sender, room.nonce, now)
+        self.set_pair(sender, Pair(room.host, nonce, now))
+        self.set_pair(room.host, Pair(sender, room.nonce, now))
         if self.relay_only:
             nowhere = ("0.0.0.0", 0)
             return [(peer(room.nonce, nowhere, bytes(6), name[:length]), room.host),
@@ -231,6 +284,8 @@ class Matchmaker:
             return []
         if int(now) != pair.second:
             pair.second, pair.count = int(now), 0
+            to_back(self.pairs, sender)  # both ends, so their order follows their last packet to the second
+            to_back(self.pairs, pair.other)
         pair.count += 1
         # The address is counted only past the pair's own cap, so a pair over it cannot use up the address's share.
         if pair.count > RELAY_PER_SECOND or over(self.relay_counts, sender[0], RELAY_PER_ADDRESS):
@@ -239,29 +294,39 @@ class Matchmaker:
         pair.used = back.used = now
         self.relayed += 1
         self.relayed_bytes += 6 + TOKEN + len(body)
-        return [(header(RELAY) + back.nonce + body, pair.other)]
+        return [(RELAY_HEAD + back.nonce + body, pair.other)]
+
+    def set_pair(self, key, pair):
+        if key in self.pairs:
+            del self.pairs[key]  # re-added last, so the table stays in order
+        else:
+            count_at(self.pairs_at, key[0], 1)
+        self.pairs[key] = pair
+
+    def drop_pair(self, key):
+        del self.pairs[key]
+        count_at(self.pairs_at, key[0], -1)
 
     def remove(self, room):
         if room is not None:
             del self.rooms[room.host]
             del self.by_id[room.id]
+            count_at(self.rooms_at, room.host[0], -1)
 
     def sweep(self, now):
         self.swept = now
         self.join_counts.clear()
         self.relay_counts.clear()
         self.addr6_counts.clear()
-        for nonce in [nonce for nonce, (_, seen) in self.v6.items() if now - seen > ADDR6_SECONDS]:
-            del self.v6[nonce]
+        # Each table below is ordered by when its entries expire, so a walk stops at the first live one.
+        expire_prefix(self.v6, lambda known: now - known[1] > ADDR6_SECONDS)
         if int(now // 60) != self.minute:
             self.minute = int(now // 60)
             self.room_counts.clear()
-        for room in [room for room in self.rooms.values() if now - room.seen > ROOM_SECONDS]:
-            self.remove(room)
+        expire_prefix(self.rooms, lambda room: now - room.seen > ROOM_SECONDS, lambda host: self.remove(self.rooms[host]))
         for address in [address for address, room in self.claims.items() if room.claimed_until <= now]:
             del self.claims[address]
-        for key in [key for key, pair in self.pairs.items() if now - pair.used > PAIR_SECONDS]:
-            del self.pairs[key]
+        expire_prefix(self.pairs, lambda pair: now - pair.used > PAIR_SECONDS, self.drop_pair)
 
     def status(self, now):
         """One log line of counts, without addresses; the join and relay counts restart after it."""

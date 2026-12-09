@@ -6,10 +6,15 @@ joiner with a host so both can punch through their routers, and relays a
 pair's packets when punching fails. Joining by address stays as the
 fallback.
 
-This is DOA2U's room-protocol server as of doa2u-re `442537b`. DOA2U's later
-server replaced the room protocol with its Xbox Live service, so it can no
-longer serve DOA3's HOST ONLINE and FIND MATCH, and DOA3 keeps this copy
-(#135).
+This is DOA2U's room-protocol server as of doa2u-re `442537b`, with the
+hot-path work of doa2u-re `#410` and `#457` ported on top: a pair's cookie
+is hashed once a minute instead of once per RELAY, and the sweep and the
+per-address caps walk ordered tables and counts instead of scanning every
+room and pair. The wire protocol is unchanged. DOA2U's later server replaced
+the room protocol with its Xbox Live service, so it can no longer serve
+DOA3's HOST ONLINE and FIND MATCH, and DOA3 keeps this copy (#135). The
+DOA2U changes that stay behind are listed under
+[Not ported from DOA2U](#not-ported-from-doa2u).
 
 ## Why one UDP server
 
@@ -295,6 +300,42 @@ the ping estimate from both round trips.
 5. Each runner keeps its room's socket through the session and back to the
    room, so the path through the routers stays open for the session and a
    rematch.
+
+## Build pairing
+
+Rooms only meet the same build, so the digest in HOST, LIST and JOIN comes
+from the runner's compile-time `RECOMP_NETPLAY_BUILD`. It hashes the release's
+`NETPLAY` file with the generated program's manifest; startup adds the
+executable's hash. `NETPLAY` holds the Git tree IDs of `recomp-runtime`, `xbe`
+and the pinned `tools/xboxrecomp` revision (`NETPLAY_TREES` in
+`tools/package_test.py`), and `tools/package_test.py` writes it beside
+`VERSION`. In a checkout, CMake hashes the same three IDs from Git, so a
+build from source pairs with a release of the same trees.
+
+A hotfix that changes only launchers, docs, or packaging and update tools
+therefore still pairs with the release before it, while a change to the
+runtime, the executable reader, the lifter pin or the program manifest splits
+them. The digest used to hash `VERSION` (or a checkout's commit), so the first
+`NETPLAY` release cannot pair with any earlier one. After that cutover, only
+builds that differ in netplay-visible code split.
+
+## Not ported from DOA2U
+
+DOA3 has no Xbox Live layer, so these merged doa2u-re PRs through `#505`
+(release 0.7.5) stay there. [doa2u-catchup.md](doa2u-catchup.md) lists the
+rest of the audit.
+
+- Live game state, sessions and handback: `#343`, `#346`, `#347`, `#354`,
+  `#357`, `#358`, `#371` to `#373`, `#414`, `#429`, `#468`, `#470`, `#471`,
+  `#475`, `#486`, `#497`.
+- Live stats, QoS and the matchmaker's Live protocol: `#350`, `#352`,
+  `#353`, `#355`, `#356`, `#359`, `#367`, `#405`, `#458`, `#459`, `#460`
+  (DOA TV), `#461` (DOA3 already has ADDR6 and LAN punching), `#463`
+  (Ed25519), `#487`, `#496`, and `matchmaker_store.py`.
+- Live voice and session chat: `#476`, `#479`, `#498`, `#500` (Live
+  logon), `#502`, `#504`, `#505`.
+- The mod digest `#466` and the RLE wire `#412` (`D2R2`): DOA3 keeps `D2RB`,
+  which fits the relay's 1,185-byte limit.
 
 ## Not done yet
 

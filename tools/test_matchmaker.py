@@ -3,6 +3,7 @@ import socket
 import struct
 import threading
 import unittest
+from unittest import mock
 
 import matchmaker as mm
 
@@ -245,6 +246,53 @@ class MatchmakerTest(unittest.TestCase):
         self.assertEqual(forwarded, [mm.RELAY_PER_SECOND, mm.RELAY_PER_SECOND, 0])
         self.send(listing(), JOINER_AT, 30.5 + mm.PAIR_SECONDS + 1.0)  # a sweep
         self.assertEqual(self.server.pairs, {})
+
+    def test_the_cached_cookie_follows_the_epoch_and_the_endpoint(self):
+        room_id, _ = self.host()
+        self.send(joining(room_id), JOINER_AT, 1.0)
+        self.assertEqual(len(self.send(relaying(), JOINER_AT, 2.0)), 1)  # caches epoch 0's cookie
+        self.assertEqual(self.server.pairs[JOINER_AT].cookie_cache[:3], (0, JOINER_AT, self.server.cookie(JOINER_AT, 0)))
+        later = mm.COOKIE_SECONDS + 1.0
+        stale = self.server.cookie(JOINER_AT, 0)  # last epoch's cookie is still taken, with a fresh one sent back
+        answers = self.send(relaying(), JOINER_AT, later, cookie=stale)
+        self.assertEqual([packet[5] for packet, _ in answers], [mm.RELAY, mm.COOKIE])
+        self.assertEqual(answers[1][0][-mm.TOKEN:], self.server.cookie(JOINER_AT, 1))
+        self.assertEqual(self.server.pairs[JOINER_AT].cookie_cache[0], 1)
+        # A forged cookie still gets only a new one, from the cache.
+        [(answer, _)] = self.send(relaying(), JOINER_AT, later, cookie=bytes(mm.TOKEN))
+        self.assertEqual((answer[5], answer[-mm.TOKEN:]), (mm.COOKIE, self.server.cookie(JOINER_AT, 1)))
+
+    def test_relayed_packets_hash_one_cookie_a_minute(self):
+        room_id, _ = self.host()
+        self.send(joining(room_id), JOINER_AT, 1.0)
+        cookie = self.server.cookie(JOINER_AT, 0)
+        with mock.patch.object(self.server, "cookie", wraps=self.server.cookie) as hashed:
+            for second in range(2, 22):
+                self.assertEqual(len(self.send(relaying(), JOINER_AT, float(second), cookie=cookie)), 1)
+        self.assertEqual(hashed.call_count, 1)
+
+    def test_the_tables_stay_ordered_and_per_address_counts_follow_them(self):
+        room_id, _ = self.host(now=0.0)
+        other = (HOST_AT[0], 50000)
+        self.host(now=1.0, sender=other)
+        self.host(now=15.0)  # heard again: now it expires after the other room
+        self.assertEqual(list(self.server.rooms), [other, HOST_AT])
+        self.assertEqual(self.server.rooms_at, {HOST_AT[0]: 2})
+        self.send(listing(), JOINER_AT, 1.0 + mm.ROOM_SECONDS + 1.0)  # a sweep: only the first-heard room expires
+        self.assertEqual(list(self.server.rooms), [HOST_AT])
+        self.assertEqual(self.server.rooms_at, {HOST_AT[0]: 1})
+        self.send(joining(room_id), JOINER_AT, 17.0)
+        self.assertEqual(self.server.pairs_at, {HOST_AT[0]: 1, JOINER_AT[0]: 1})
+        self.send(joining(room_id), JOINER_AT, 18.0)  # a repeat replaces its pair, not adding one
+        self.assertEqual(self.server.pairs_at, {HOST_AT[0]: 1, JOINER_AT[0]: 1})
+        self.send(relaying(), HOST_AT, 19.0)  # both ends of the pair relayed last go to the back, the sender's first
+        self.assertEqual(list(self.server.pairs), [HOST_AT, JOINER_AT])
+        self.send(relaying(), JOINER_AT, 20.0)
+        self.assertEqual(list(self.server.pairs), [JOINER_AT, HOST_AT])
+        self.send(listing(), JOINER_AT, 20.0 + mm.PAIR_SECONDS + 1.0)
+        self.assertEqual((self.server.pairs, self.server.pairs_at, self.server.rooms_at), ({}, {}, {}))
+        self.send(mm.header(mm.LEAVE) + NO_TOKENS, HOST_AT, 20.0 + mm.PAIR_SECONDS + 1.0)
+        self.assertEqual(self.server.rooms_at, {})
 
     def test_a_sender_without_a_cookie_gets_one_and_nothing_is_stored(self):
         room_id, _ = self.host()

@@ -157,9 +157,10 @@ offline.
 A program build also downloads miniupnpc 2.3.3, which asks the router to
 forward a netplay host's port, and checks its SHA-256 the same way
 (`FETCHCONTENT_SOURCE_DIR_MINIUPNPC`).
-Netplay pairs runners of one release and generated program, so a program
-build reads the release from `VERSION` or the Git commit; outside a
-checkout, set `RECOMP_NETPLAY_VERSION`.
+Netplay pairs runners of one generated program whose `recomp-runtime`,
+`xbe` and `tools/xboxrecomp` trees match, so a program build reads the
+release's `NETPLAY` file or those Git tree IDs ([matchmaking.md](matchmaking.md#build-pairing));
+outside a checkout, set `RECOMP_NETPLAY_VERSION`.
 
 ```bash
 cmake -S recomp-runtime -B build/recomp-runtime -G Ninja

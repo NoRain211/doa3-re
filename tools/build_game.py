@@ -365,12 +365,22 @@ def available_memory():
     return memory
 
 
-def cache_moved(build_dir):
-    """True when build_dir's cache was made in another folder, as when an older
-    release's build folder is copied into a new one; CMake refuses such a cache."""
-    text = (build_dir / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
-    match = re.search(r"^CMAKE_CACHEFILE_DIR:INTERNAL=(.*)$", text, re.M)
-    return bool(match) and os.path.normcase(os.path.abspath(match.group(1))) != os.path.normcase(os.path.abspath(build_dir))
+def cache_moved(build_dir, source_dir=None):
+    """True when build_dir's cache, or a FetchContent subbuild's under _deps, was made in another
+    folder, or the cache's source folder is not source_dir; CMake refuses such a cache, as after an
+    older release's build folder is copied into a new one or the checkout is renamed."""
+    def recorded(cache, var):
+        match = re.search(rf"^{var}:\w+=(.+)$", cache.read_text(encoding="utf-8", errors="replace"), re.M)
+        return match and os.path.normcase(os.path.realpath(match.group(1).strip()))
+
+    def elsewhere(path, value):
+        return value is not None and value != os.path.normcase(os.path.realpath(path))
+
+    root = build_dir / "CMakeCache.txt"
+    for cache in [root, *(build_dir / "_deps").glob("*/CMakeCache.txt")]:
+        if cache.is_file() and elsewhere(cache.parent, recorded(cache, "CMAKE_CACHEFILE_DIR")):
+            return True
+    return bool(source_dir) and root.is_file() and elsewhere(source_dir, recorded(root, "CMAKE_HOME_DIRECTORY"))
 
 
 def drop_stale_cache(build_dir, compiler):
@@ -564,8 +574,10 @@ def build(source, movies=True, extractor=None, costumes=True):
     # Visual Studio, then Ninja with w64devkit's GCC.
     generator = ["-G", "MinGW Makefiles" if windows else "Ninja", "-DCMAKE_BUILD_TYPE=Release"]
     cache = build_dir / "CMakeCache.txt"
-    if cache.exists() and (f"CMAKE_GENERATOR:INTERNAL={generator[1]}\n" not in cache.read_text(errors="replace")
-                           or cache_moved(build_dir)):
+    # A move leaves FetchContent's _deps subbuilds stale too, even once the root cache is gone, so the
+    # whole folder goes, downloads included.
+    if build_dir.exists() and (cache_moved(build_dir, ROOT / "recomp-runtime") or cache.exists() and
+                               f"CMAKE_GENERATOR:INTERNAL={generator[1]}\n" not in cache.read_text(errors="replace")):
         shutil.rmtree(build_dir)
     if windows:
         generator += ["-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++"]

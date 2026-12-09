@@ -58,6 +58,7 @@
     "tools/launcher-background.jpg",
     "tools/launcher-background.png",
     "tools/package_test.py",
+    "tools/test_package_test.py",
     "tools/play.ps1",
     "tools/launcher_macos.swift",
     "tools/build_linux_launcher.sh",
