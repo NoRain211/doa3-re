@@ -15,6 +15,9 @@
 #include <pthread_time.h>
 #define TIME_UTC 1
 #define timespec_get(ts, base) (clock_gettime(CLOCK_REALTIME, (ts)) == 0 ? (base) : 0)
+#elif defined(__ANDROID__) && __ANDROID_API__ < 29
+/* Bionic declares timespec_get from API 29; TIME_UTC is always defined. */
+#define timespec_get(ts, base) (clock_gettime(CLOCK_REALTIME, (ts)) == 0 ? (base) : 0)
 #endif
 
 enum {

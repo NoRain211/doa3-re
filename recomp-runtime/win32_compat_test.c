@@ -13,7 +13,11 @@
 /* The disc's names differ in case from the game's, so lookups must ignore case. */
 int main(void)
 {
+#ifdef __ANDROID__
+    char root[] = "/data/local/tmp/recomp-case-XXXXXX"; /* Android has no /tmp */
+#else
     char root[] = "/tmp/recomp-case-XXXXXX";
+#endif
     char path[PATH_MAX];
     CHECK(mkdtemp(root) != NULL);
     snprintf(path, sizeof path, "%s/Dir", root);

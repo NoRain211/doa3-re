@@ -52,6 +52,45 @@
 #endif
 #elif defined(__APPLE__)
 #include <pthread.h>
+#elif defined(__ANDROID__)
+#include <fstream>
+#include <unistd.h>
+#include <SDL3/SDL_main.h>
+#include <SDL3/SDL_system.h>
+#endif
+
+#ifdef __ANDROID__
+/* Android starts the runner with no arguments and discards stderr. The app's
+   external files folder stands in for the checkout: it holds play-disc,
+   runner.env (KEY=VALUE lines run_game.py would set), runner.args (one
+   argument per line, after a default --xbe they can override) and runner.log.
+   Returns the arguments, argv[0] first. */
+static std::vector<std::string> androidPrepare(const char *program)
+{
+    std::vector<std::string> args{program};
+    const char *base = SDL_GetAndroidExternalStoragePath();
+    if (base == nullptr) return args;
+    const std::string root(base);
+    if (std::freopen((root + "/runner.log").c_str(), "w", stderr) != nullptr) {
+        dup2(fileno(stderr), fileno(stdout));
+    }
+    std::ifstream env(root + "/runner.env");
+    for (std::string line; std::getline(env, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const std::size_t equals = line.find('=');
+        if (line.empty() || line[0] == '#' || equals == std::string::npos) continue;
+        setenv(line.substr(0, equals).c_str(), line.substr(equals + 1).c_str(), 1);
+    }
+    args.push_back("--xbe");
+    args.push_back(root + "/play-disc/default.xbe");
+    std::ifstream extra(root + "/runner.args");
+    for (std::string line; std::getline(extra, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && line[0] != '#') args.push_back(line);
+    }
+    chdir(root.c_str());
+    return args;
+}
 #endif
 
 #ifdef RECOMP_FULL_PROGRAM
@@ -572,7 +611,24 @@ static const char *importName(RecompImportKind kind)
 }
 #endif
 
+#ifdef __ANDROID__
+extern "C" int recomp_native_fiber_android_run(int (*entry)(int, char **), int argc, char **argv);
+static int runnerMain(int argc, char **argv);
+
+/* Fiber stacks must lie inside the guest thread's stack for JNI; see native_fiber.c. */
 int main(int argc, char **argv)
+{
+    static std::vector<std::string> args = androidPrepare(argc > 0 ? argv[0] : "doa3");
+    static std::vector<char *> pointers;
+    for (std::string &arg : args) pointers.push_back(arg.data());
+    pointers.push_back(nullptr);
+    return recomp_native_fiber_android_run(runnerMain, static_cast<int>(args.size()), pointers.data());
+}
+
+static int runnerMain(int argc, char **argv)
+#else
+int main(int argc, char **argv)
+#endif
 {
     recomp_install_host_diagnostics();
 #ifdef _WIN32

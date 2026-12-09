@@ -264,6 +264,120 @@ typedef struct RecompNativeFiber {
 
 static _Thread_local RecompNativeFiber *active_fiber;
 
+#ifdef __ANDROID__
+#include <pthread.h>
+
+/* ART throws StackOverflowError when JNI is entered with the stack pointer
+   below the calling thread's stack, and SDL reaches Java from guest code
+   (window creation, gamepad polling). recomp_native_fiber_android_run runs
+   the guest on a thread whose stack is one large reservation, and fiber
+   stacks are slots carved from it below the thread's own part. */
+#define ANDROID_STACK_RESERVE ((size_t)512u << 20)
+#define ANDROID_THREAD_STACK ((size_t)16u << 20)
+/* Left below every slot for the guard pages ART puts at a stack's bottom. */
+#define ANDROID_STACK_FLOOR ((size_t)1u << 20)
+#define ANDROID_SLOTS_MAX 512u
+
+static uint8_t *android_stack;
+static size_t android_slots_carved;
+static void *android_free_slots[ANDROID_SLOTS_MAX];
+static size_t android_free_count;
+static pthread_mutex_t android_slots_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static bool android_owns(const void *stack)
+{
+    return android_stack != NULL && (const uint8_t *)stack >= android_stack &&
+        (const uint8_t *)stack < android_stack + ANDROID_STACK_RESERVE;
+}
+
+static void *android_slot_alloc(size_t size)
+{
+    void *slot = NULL;
+    pthread_mutex_lock(&android_slots_lock);
+    if (android_free_count != 0u) {
+        slot = android_free_slots[--android_free_count];
+    } else {
+        const size_t below = ANDROID_THREAD_STACK + (android_slots_carved + 1u) * size;
+        if (below <= ANDROID_STACK_RESERVE - ANDROID_STACK_FLOOR) {
+            slot = android_stack + ANDROID_STACK_RESERVE - below;
+            ++android_slots_carved;
+        }
+    }
+    pthread_mutex_unlock(&android_slots_lock);
+    if (slot == NULL) fprintf(stderr, "recomp fiber: Android guest stack has no free slot\n");
+    return slot;
+}
+
+static void android_slot_free(void *slot, size_t size)
+{
+    const size_t guard_size = (size_t)sysconf(_SC_PAGESIZE);
+    /* Gives the pages back, as munmap does elsewhere; the guard page stays. */
+    madvise((uint8_t *)slot + guard_size, size - guard_size, MADV_DONTNEED);
+    pthread_mutex_lock(&android_slots_lock);
+    android_free_slots[android_free_count++] = slot;
+    pthread_mutex_unlock(&android_slots_lock);
+}
+
+typedef struct AndroidMain {
+    int (*entry)(int, char **);
+    int argc;
+    char **argv;
+    int result;
+} AndroidMain;
+
+static void *android_main_thread(void *parameter)
+{
+    AndroidMain *run = parameter;
+    run->result = run->entry(run->argc, run->argv);
+    return NULL;
+}
+
+int recomp_native_fiber_android_run(int (*entry)(int, char **), int argc, char **argv)
+{
+    AndroidMain run = {entry, argc, argv, 1};
+    pthread_attr_t attr;
+    pthread_t thread;
+    void *stack = mmap(NULL, ANDROID_STACK_RESERVE, PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+
+    if (stack == MAP_FAILED) {
+        fprintf(stderr, "recomp fiber: cannot reserve the Android guest stack\n");
+        return 1;
+    }
+    android_stack = stack;
+    pthread_attr_init(&attr);
+    pthread_attr_setstack(&attr, stack, ANDROID_STACK_RESERVE);
+    if (pthread_create(&thread, &attr, android_main_thread, &run) != 0) {
+        fprintf(stderr, "recomp fiber: cannot start the Android guest thread\n");
+        pthread_attr_destroy(&attr);
+        return 1;
+    }
+    pthread_attr_destroy(&attr);
+    pthread_join(thread, NULL);
+    return run.result;
+}
+#endif
+
+static void *stack_alloc(size_t size)
+{
+#ifdef __ANDROID__
+    if (android_stack != NULL) return android_slot_alloc(size);
+#endif
+    void *stack = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    return stack == MAP_FAILED ? NULL : stack;
+}
+
+static void stack_free(void *stack, size_t size)
+{
+#ifdef __ANDROID__
+    if (android_owns(stack)) {
+        android_slot_free(stack, size);
+        return;
+    }
+#endif
+    munmap(stack, size);
+}
+
 static void *native_current(void)
 {
     if (active_fiber == NULL) {
@@ -278,18 +392,17 @@ void *recomp_native_fiber_create(LPFIBER_START_ROUTINE entry, void *parameter)
        does against a Windows fiber's guard page. */
     const size_t guard_size = (size_t)sysconf(_SC_PAGESIZE);
     const size_t stack_size = 0x100000u + guard_size;
-    void *stack = mmap(NULL, stack_size, PROT_READ | PROT_WRITE,
-        MAP_PRIVATE | MAP_ANON, -1, 0);
+    void *stack = stack_alloc(stack_size);
     RecompNativeFiber *fiber;
 
-    if (stack == MAP_FAILED) return NULL;
+    if (stack == NULL) return NULL;
     if (mprotect(stack, guard_size, PROT_NONE) != 0) {
-        munmap(stack, stack_size);
+        stack_free(stack, stack_size);
         return NULL;
     }
     fiber = calloc(1u, sizeof(*fiber));
     if (fiber == NULL) {
-        munmap(stack, stack_size);
+        stack_free(stack, stack_size);
         return NULL;
     }
     fiber->stack_memory = stack;
@@ -340,7 +453,7 @@ void recomp_native_fiber_delete(void *handle)
 
     if (fiber == NULL) return;
     if (fiber->stack_memory != NULL) {
-        munmap(fiber->stack_memory, fiber->stack_size);
+        stack_free(fiber->stack_memory, fiber->stack_size);
     }
     if (active_fiber == fiber) active_fiber = NULL;
     free(fiber);

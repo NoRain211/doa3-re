@@ -8,6 +8,10 @@ set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# Android loads the runner as a shared library, so every object it links is PIC.
+if(ANDROID)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 
 # Official SDL3 VC or MinGW build for the Windows input host; SDL3.dll is
 # copied beside each target that uses it.
@@ -845,7 +849,13 @@ if(RECOMP_PROGRAM_DIR)
             CONTENT "1 ICON \"${app_icon}\"\n")
     endif()
     function(recomp_add_program_runner name)
-        add_executable(${name} ${ARGN})
+        if(ANDROID)
+            # SDL's Java activity loads libmain.so and calls its SDL_main.
+            add_library(${name} SHARED ${ARGN})
+            set_target_properties(${name} PROPERTIES OUTPUT_NAME main)
+        else()
+            add_executable(${name} ${ARGN})
+        endif()
         target_link_libraries(${name} PRIVATE recomp_program_objects)
         recomp_use_sdl3(${name})
         if(RECOMP_APP_ICON)
