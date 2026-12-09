@@ -77,6 +77,7 @@ bool recomp_netplay_decode(RecompNetplay *net, RecompRollbackSession *s,
     const uint32_t first = get32(packet + 16);
     const uint32_t frame = get32(packet + 4);
     const int32_t advantage = (int32_t)get32(packet + 12);
+    if (!net->peer_seen) net->contact_ms = netplay_now_ms();
     if (!net->peer_seen || frame > net->peer_frame)
         net->peer_samples[net->peer_count++ % RECOMP_NETPLAY_SYNC_FRAMES] = advantage;
     /* Packets can arrive out of order; only newer state moves forward. */
@@ -86,8 +87,16 @@ bool recomp_netplay_decode(RecompNetplay *net, RecompRollbackSession *s,
     }
     if (ack > net->peer_ack) {
         /* The newest pad the peer holds was sent once, when it was stamped. */
-        if (ack <= net->pads_stamped && ack + RECOMP_NETPLAY_MAX_PADS > net->pads_stamped) {
-            const uint64_t sample = netplay_now_ms() - net->pad_sent_ms[(ack - 1u) % RECOMP_NETPLAY_MAX_PADS];
+        const uint64_t sent = net->pad_sent_ms[(ack - 1u) % RECOMP_NETPLAY_MAX_PADS];
+        if (ack <= net->pads_stamped && ack + RECOMP_NETPLAY_MAX_PADS > net->pads_stamped &&
+            sent >= net->contact_ms) {
+            const uint64_t sample = netplay_now_ms() - sent;
+            if (net->rtt_known) {
+                const uint64_t diff = sample > net->rtt_ms ? sample - net->rtt_ms : net->rtt_ms - sample;
+                net->rtt_jitter_ms = (uint32_t)((net->rtt_jitter_ms * 7u + diff) / 8u);
+            } else {
+                net->rtt_jitter_ms = 0u;
+            }
             net->rtt_ms = net->rtt_known ? (uint32_t)((net->rtt_ms * 7u + sample) / 8u) : (uint32_t)sample;
             net->rtt_known = true;
         }
@@ -762,11 +771,29 @@ void recomp_netplay_match_poll(RecompNetplay *net)
     while (netplay_receive_from(net, packet, sizeof packet, &from) >= 0) {}
 }
 
+uint32_t recomp_netplay_input_delay_for(uint32_t rtt_ms, uint32_t jitter_ms, uint32_t hidden_frames)
+{
+    /* The other side should predict at most hidden_frames: half the effective
+       round trip in frames, rounded up, plus the frame a pad waits to be sent.
+       Jitter counts twice so the delay covers a slow pad, not only the average. */
+    enum { MOST = 4u };
+    if (rtt_ms >= 1000u || jitter_ms >= 500u) return MOST;
+    const uint32_t effective = rtt_ms + 2u * jitter_ms;
+    if (effective >= 1000u) return MOST;
+    const uint32_t predicted = (effective * 60u + 1999u) / 2000u + 1u;
+    if (predicted <= hidden_frames) return 0u;
+    return predicted - hidden_frames > MOST ? MOST : predicted - hidden_frames;
+}
+
 uint32_t recomp_netplay_suggested_delay(uint32_t rtt_ms)
 {
-    if (rtt_ms <= 20u) return 0u;
-    const uint32_t frames = rtt_ms / 33u + (rtt_ms % 33u != 0u);
-    return frames < RECOMP_ROLLBACK_WINDOW ? frames : RECOMP_ROLLBACK_WINDOW;
+    /* About two frames of rerun fit beside the live frame in a 60 Hz frame
+       (docs/rollback-netcode.md). The room's ping is one sample through the
+       matchmaker, so it carries no jitter.
+       shortcut: the budget is the development machine's; derive it from
+       measured rerun cost if slower PCs still drop below 60 Hz. */
+    enum { HIDDEN = 2u };
+    return recomp_netplay_input_delay_for(rtt_ms, 0u, HIDDEN);
 }
 
 static void wait_readable(const RecompNetplay *net, unsigned milliseconds)
@@ -999,9 +1026,69 @@ uint32_t recomp_netplay_wait_frames(RecompNetplay *net, int32_t advantage)
     /* Half the averaged difference, rounded to the nearest frame. */
     const int64_t wait = (difference + N) / (2 * N);
     if (wait <= 0) return 0u;
-    /* The peer needs a round trip to report the new advantage. */
-    net->cooldown = RECOMP_NETPLAY_SYNC_FRAMES;
-    return wait > RECOMP_ROLLBACK_WINDOW ? RECOMP_ROLLBACK_WINDOW : (uint32_t)wait;
+    const uint32_t frames = wait > RECOMP_ROLLBACK_WINDOW ? RECOMP_ROLLBACK_WINDOW : (uint32_t)wait;
+    /* The wait is spread over the frames that follow, and the peer then needs
+       a round trip to report the new advantage. */
+    net->cooldown = RECOMP_NETPLAY_SYNC_FRAMES + frames * RECOMP_NETPLAY_SLEW_FRAMES;
+    return frames;
+}
+
+uint64_t recomp_netplay_slew_step(uint64_t *slew, uint32_t wait, uint64_t interval)
+{
+    /* A quarter frame rounded up, so the step never rounds to zero and
+       frames * SLEW steps always clear frames * interval ticks. */
+    const uint64_t chunk =
+        (interval + RECOMP_NETPLAY_SLEW_FRAMES - 1u) / RECOMP_NETPLAY_SLEW_FRAMES;
+    *slew += (uint64_t)wait * interval;
+    const uint64_t step = *slew < chunk ? *slew : chunk;
+    *slew -= step;
+    return step;
+}
+
+uint64_t recomp_netplay_sync_slew(RecompNetplay *net, int32_t advantage, uint64_t interval)
+{
+    enum { N = RECOMP_NETPLAY_SYNC_FRAMES, M = RECOMP_NETPLAY_MICRO_SYNC_FRAMES };
+    net->local_samples[net->local_count++ % N] = advantage;
+    if (net->cooldown != 0u) {
+        --net->cooldown;
+        return 0u;
+    }
+    if (interval == 0u || net->local_count < M || net->peer_count < M) return 0u;
+    int64_t difference = 0;
+    for (uint32_t k = 0u; k < M; ++k) {
+        const uint32_t li = (net->local_count - 1u - k) % N;
+        const uint32_t pi = (net->peer_count - 1u - k) % N;
+        difference += (int64_t)net->local_samples[li] - (int64_t)net->peer_samples[pi];
+    }
+    if (difference <= 0) return 0u;
+    /* Cap before multiplying by interval so extreme advantages cannot overflow uint64_t. */
+    const int64_t max_diff = (int64_t)(2u * M * RECOMP_ROLLBACK_WINDOW);
+    if (difference > max_diff) difference = max_diff;
+    /* difference * interval / (2 * M), saturating on overflow for any uint64_t interval. */
+    const uint64_t divisor = 2u * M;
+    const uint64_t whole = (uint64_t)difference / divisor;
+    const uint64_t remainder = (uint64_t)difference % divisor;
+    const uint64_t tail = remainder * (interval / divisor) + (remainder * (interval % divisor)) / divisor;
+    const uint64_t base = whole != 0u && interval > UINT64_MAX / whole ? UINT64_MAX : whole * interval;
+    const uint64_t lead = base == UINT64_MAX || tail > UINT64_MAX - base ? UINT64_MAX : base + tail;
+    /* Ignore sub-quarter-frame jitter so quiet links never oscillate. */
+    if (lead < interval / 4u) return 0u;
+    const uint64_t chunk = interval / RECOMP_NETPLAY_MICRO_SLEW_DIV +
+        (interval % RECOMP_NETPLAY_MICRO_SLEW_DIV != 0u);
+    const uint32_t drain = (uint32_t)(lead / chunk + (lead % chunk != 0u));
+    net->cooldown = M + drain;
+    return lead;
+}
+
+uint64_t recomp_netplay_micro_slew_step(uint64_t *slew, uint64_t add_ticks, uint64_t interval)
+{
+    if (interval == 0u) return 0u;
+    const uint64_t chunk = interval / RECOMP_NETPLAY_MICRO_SLEW_DIV +
+        (interval % RECOMP_NETPLAY_MICRO_SLEW_DIV != 0u);
+    *slew = add_ticks > UINT64_MAX - *slew ? UINT64_MAX : *slew + add_ticks;
+    const uint64_t step = *slew < chunk ? *slew : chunk;
+    *slew -= step;
+    return step;
 }
 
 void recomp_netplay_add_check(RecompNetplay *net, uint32_t frame, uint64_t hash)

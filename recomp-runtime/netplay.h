@@ -22,6 +22,11 @@ enum {
     RECOMP_NETPLAY_MAX_PACKET =
         RECOMP_NETPLAY_HEADER_BYTES + RECOMP_NETPLAY_MAX_PADS * RECOMP_NETPLAY_PAD_BYTES,
     RECOMP_NETPLAY_SYNC_FRAMES = 32u,
+    /* Frame sync spreads each frame it waits over this many frames. */
+    RECOMP_NETPLAY_SLEW_FRAMES = 4u,
+    /* Sub-frame sync: shorter rolling window and finer per-frame micro-slew. */
+    RECOMP_NETPLAY_MICRO_SYNC_FRAMES = 16u,
+    RECOMP_NETPLAY_MICRO_SLEW_DIV = 16u,
     /* Desync checks a side keeps to compare with the other's newest. */
     RECOMP_NETPLAY_CHECKS = 8u,
     RECOMP_NETPLAY_DIGEST_BYTES = 64u,
@@ -141,7 +146,11 @@ typedef struct RecompNetplay {
     /* Round trip: from a local pad's first send until the peer says it holds it. */
     uint64_t pad_sent_ms[RECOMP_NETPLAY_MAX_PADS];
     uint32_t pads_stamped;
+    /* When the peer's first packet came; a pad first sent before then would
+       time the peer's start-up, not the round trip. */
+    uint64_t contact_ms;
     uint32_t rtt_ms; /* smoothed over the last few samples */
+    uint32_t rtt_jitter_ms; /* smoothed mean deviation of pad round trip */
     bool rtt_known;
     bool peer_left; /* the other runner said goodbye */
     /* Desync checks: hashes of guest RAM at frames both sides' pads are
@@ -236,9 +245,13 @@ void recomp_netplay_match_join(RecompNetplay *net, uint32_t room_id, const char 
 void recomp_netplay_match_leave(RecompNetplay *net);
 /* Drains the socket outside a room, keeping only the matchmaker's answers. */
 void recomp_netplay_match_poll(RecompNetplay *net);
-/* The input delay to suggest for a round trip: none up to 20 ms, then a
-   frame per 33 ms rounded up, at most RECOMP_ROLLBACK_WINDOW. */
+/* The input delay to suggest for a round trip: recomp_netplay_input_delay_for
+   with no jitter and the two frames a rerun hides. Both sides still run the
+   one delay the room picks. */
 uint32_t recomp_netplay_suggested_delay(uint32_t rtt_ms);
+/* Input delay for a measured round trip, jitter and hidden-frame budget:
+   enough that the other side predicts at most hidden_frames, at most 4. */
+uint32_t recomp_netplay_input_delay_for(uint32_t rtt_ms, uint32_t jitter_ms, uint32_t hidden_frames);
 /* Waits on a socket from recomp_netplay_listen, or a room's, for a joiner's
    hello, answering each with the host's
    digest and settings. The first joiner with the same digest becomes the
@@ -279,6 +292,18 @@ void recomp_netplay_receive(RecompNetplay *net, RecompRollbackSession *session);
    two averaged advantages, which cancels the latency both of them include.
    Call once per new frame with the advantage that frame sent. */
 uint32_t recomp_netplay_wait_frames(RecompNetplay *net, int32_t advantage);
+/* One frame of that wait, in `interval` ticks: banks a waiting frame's worth
+   and returns what this frame may add to the grid, a quarter frame at most
+   and never zero, so every wait drains. *slew keeps what is left. interval
+   must not be zero. */
+uint64_t recomp_netplay_slew_step(uint64_t *slew, uint32_t wait, uint64_t interval);
+/* Sub-frame lead to wait in `interval` ticks using the latest MICRO_SYNC_FRAMES
+   advantages: triggers past a quarter frame and spreads over 1/16-frame steps.
+   Call once per new frame with the advantage that frame sent. */
+uint64_t recomp_netplay_sync_slew(RecompNetplay *net, int32_t advantage, uint64_t interval);
+/* One frame of micro-slew in `interval` ticks: banks add_ticks and drains at most
+   1/MICRO_SLEW_DIV of a frame per call (at least 1 tick while non-zero). */
+uint64_t recomp_netplay_micro_slew_step(uint64_t *slew, uint64_t add_ticks, uint64_t interval);
 /* Keeps this side's hash of a confirmed frame for its packets to carry. */
 void recomp_netplay_add_check(RecompNetplay *net, uint32_t frame, uint64_t hash);
 /* This side's hash for the frame of the other side's newest check (peer_check_frame);

@@ -21,7 +21,8 @@ SUBMODULES = ("tools/xboxrecomp", "third_party/smaa")
 # Netplay pairs builds whose trees match (recomp-runtime/CMakeLists.txt reads NETPLAY), so a hotfix
 # to anything else, such as tools or launchers, keeps pairing with the release before it.
 NETPLAY_TREES = ("recomp-runtime", "xbe", "tools/xboxrecomp")
-EXCLUDE = {"AGENTS.md", ".gitmodules", *SUBMODULES}
+# desync_diff.py reads two players' private/play-logs dumps: a developer tool, not for players.
+EXCLUDE = {"AGENTS.md", ".gitmodules", "tools/desync_diff.py", "tools/test_desync_diff.py", *SUBMODULES}
 # The build reads only SMAA.hlsl and Textures; the demo is 48 MB of media.
 SKIP = "third_party/smaa/Demo/"
 # extract-xiso.exe and its LICENSE.TXT, copied from the DOAXBV alpha package.

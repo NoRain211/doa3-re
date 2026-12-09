@@ -73,6 +73,8 @@
     "tools/update.py",
     "tools/test_update.py",
     "tools/xbe_info.py",
+    "tools/desync_diff.py",
+    "tools/test_desync_diff.py",
     "tools/xboxrecomp",
     "tools/dsp_bench/**",
     "xbe/**",

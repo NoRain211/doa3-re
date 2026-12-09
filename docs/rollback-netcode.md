@@ -164,6 +164,75 @@ DirectSound, the soundtrack, CRI, the D3D models (the presenter and its
 window stay), threads, fibers, kernel memory, interrupts, video, the heap,
 input, the clock, the boot fast-forward and the Analog Button fix.
 
+## Desync checks
+
+Each side hashes guest RAM, without SyncTest's ignored ranges, at frame 1
+and every 30th frame, and the other side compares. Frame 0 runs in lockstep
+on both sides' pads, so a difference at frame 1 was already in guest RAM
+before the session: it is logged as `(session start, report only)` and the
+session goes on, and frame 30 decides whether the match desynced. A
+difference at a later check ends the session.
+
+A difference also writes a dump to `private/play-logs/desync-*.bin`, at most
+four a boot and one more for a frame-1 report
+(`recomp-runtime/netplay_desync_dump.cpp`). It holds the per-page hashes of
+each confirmed check still kept, taken from the rollback ring's own hash
+pass, and guest RAM as of the newest check with the ignored ranges zeroed.
+That image is kept up to date by copying only the pages whose hash changed
+at each check, so a check costs no full copy. With both players' dumps,
+`python tools/desync_diff.py mine.bin theirs.bin` prints the address runs of
+the pages that differ at each shared check frame and, when both images are
+of the same frame, the bytes that differ. The tool reads private logs and
+does not ship in the release. Ported from DOA2U `15579edd`, which dumps only
+its Live fight ranges; DOA3 has no such ranges, so it keeps the page hashes
+of all of guest RAM and one image instead.
+
+## Netplay stats
+
+NETPLAY SETTINGS' **NETWORK DISPLAY** row, in the Versus menu, picks the
+corner readout of a session: **off**, **ping**, or **full**. At **full** it
+draws four lines over every presented frame of a session
+(`recomp-runtime/netplay_stats.c`):
+
+- `PING`: the transport's pad round trip (`rtt_ms`, `--` until a sample
+  exists and in a Loopback run, which has no peer): the time from stamping a
+  pad to the other side's ack of it. The ack rides the other side's next
+  packet, so the figure is the network plus up to one of its frames, and it
+  keeps its last value while a wait goes on, since no new pad is stamped. It
+  reads higher than an ICMP ping and does not measure a stall. `PING n+-j MS`
+  adds the smoothed round-trip jitter (`rtt_jitter_ms`, the mean deviation of
+  each sample from the smoothed round trip) once it is above 0. Pads first
+  sent before the other side's first packet are not timed, so its start-up is
+  not counted as a round trip.
+- `DELAY d F WIN n F`: the input delay the room picked, and the frames this
+  side may run ahead of the other's pads (`session.window`, at most
+  `RECOMP_ROLLBACK_WINDOW`), or `LOCKSTEP` while the window is closed (menus
+  and the frames around a live round). A Loopback run shows its full window;
+  its generated peer's lateness is `RECOMP_ROLLBACK_LAG`.
+- `ROLLBACK last/most`: the frames the newest rewind ran again, and the most
+  any rewind ran again in the last second. The meter keeps a 48-bucket ring
+  of 125 ms buckets (six seconds) of ping, deepest rewind and stalls; "most"
+  slides over its last eight buckets.
+- `NET OK`, `NET STALL` or `NET TEST` (Loopback), then `P2P` or `RELAY` for
+  the route the matchmaker gave the session. `NET STALL` shows for a
+  second after a frame waited 17 ms or more for the other player's pads in a
+  rollback window: the other side is more than the window behind, and the
+  player saw a hitch. Lockstep frames wait for the other side by design and
+  never count. A wait of a second or more shows the session's own waiting
+  panel, not this one, and an opponent who left ends the session and hides it.
+
+The runner samples it at every Swap, whether the row is on or not, so a
+session that starts with it on shows that session's numbers from its first
+frame, never the last one's, and a session that ends clears it. A connected
+session follows the row's three values; a `RECOMP_ROLLBACK` run, which has no
+room, draws nothing below **full**. It draws the runtime's overlay text and
+reads the session's own counters; it writes no guest memory, input record or
+desync hash, so it is safe online and the two players may see different
+numbers. A replay plays a recording back and draws none.
+
+These are ported from DOA2U (`#382` and the data layer of `#481`); DOA2U's
+ImGui panel and graph and its Xbox Live fallback states are not.
+
 ## Results
 
 All on one machine, each runner in its own hardlinked play folder, from the
@@ -181,8 +250,19 @@ whose `.recomp-storage` starts alike, or the game loads different saves:
 
 Each frame run again costs about 5 ms with one frame of rollback and 7.4 ms
 at eight, against 3.7 ms in DOA2U, so about two frames of rollback fit beside
-the live frame in a 60 Hz frame. The room suggests an input delay of half
-the round trip, which leaves rollback for jitter.
+the live frame in a 60 Hz frame. The room suggests the input delay that
+leaves the other side predicting at most those two frames: half the room's
+ping in frames, rounded up, plus the frame a pad waits to be sent, less two,
+at most 4 (`recomp_netplay_input_delay_for`, DOA2U `cd2f85e0`). The room's
+ping is one sample through the matchmaker, so the suggestion counts no
+jitter. Both sides still run the one delay the room picks.
+
+Frame sync compares each side's advantage over the last 16 frames and, when
+this side leads by a quarter frame or more, spreads the lead over the next
+frames in 1/16-frame steps of the 60 Hz grid, so it never shows as a held
+frame (`recomp_netplay_sync_slew`, DOA2U `49fdd332` and `68c71485`). A
+smaller lead is jitter and is left alone. It then waits for the steps to
+drain and 16 more frames before it measures again.
 
 Shorter hitches in a live round are logged once per second when the second
 had one: the time this side waited for the other player's pads after its

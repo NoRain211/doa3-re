@@ -780,6 +780,7 @@ if(RECOMP_PROGRAM_DIR)
         synctest_modules.c
         netplay_upnp.c
         netplay_session.cpp
+        netplay_desync_dump.cpp
         game_state.c
         game_storage.cpp
         netplay_menu.cpp
@@ -787,6 +788,7 @@ if(RECOMP_PROGRAM_DIR)
         netplay_menu_find.cpp
         overlay.c
         perf_overlay.c
+        netplay_stats.c
         input_keyboard_win32.c
         "${_missing_source}"
         ${_recomp_program_sources}
@@ -991,6 +993,8 @@ add_executable(recomp_movie_color_test movie_color_model.c movie_color_model_tes
 if(WIN32 OR SDL3_FOUND)
     add_executable(recomp_perf_overlay_test perf_overlay.c perf_overlay_test.c)
     recomp_use_sdl3(recomp_perf_overlay_test)
+    add_executable(recomp_netplay_stats_test netplay_stats.c netplay_stats_test.c)
+    recomp_use_sdl3(recomp_netplay_stats_test)
 endif()
 add_executable(recomp_free_camera_test free_camera.c free_camera_test.c)
 if(NOT MSVC)
@@ -1031,6 +1035,9 @@ endif()
 include(CTest)
 if(TARGET recomp_perf_overlay_test)
     add_test(NAME recomp-runtime-perf-overlay COMMAND recomp_perf_overlay_test)
+endif()
+if(TARGET recomp_netplay_stats_test)
+    add_test(NAME recomp-runtime-netplay-stats COMMAND recomp_netplay_stats_test)
 endif()
 add_test(NAME recomp-runtime-custom-music COMMAND recomp_runtime_test --custom-music)
 set_tests_properties(recomp-runtime-custom-music PROPERTIES SKIP_RETURN_CODE 77)
@@ -1216,6 +1223,8 @@ add_test(NAME recomp-runtime-input-log COMMAND recomp_input_log_test)
 
 add_executable(recomp_guest_snapshot_test guest_snapshot.c guest_snapshot_test.c)
 add_test(NAME recomp-runtime-guest-snapshot COMMAND recomp_guest_snapshot_test)
+add_executable(recomp_netplay_desync_dump_test netplay_desync_dump.cpp guest_snapshot.c netplay_desync_dump_test.cpp)
+add_test(NAME recomp-runtime-netplay-desync-dump COMMAND recomp_netplay_desync_dump_test)
 add_executable(recomp_synctest_test synctest.c guest_snapshot.c synctest_test.c)
 target_include_directories(recomp_synctest_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME recomp-runtime-synctest COMMAND recomp_synctest_test)

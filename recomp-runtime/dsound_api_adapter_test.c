@@ -165,6 +165,166 @@ static int real_clock_output(int *passed)
     pump_at(400u, 110u, passed);
     *passed &= expect(submitted(20u, 400.0f), "ring skips to a guest cursor 300 ms ahead");
 
+    /* A guest stall (a load, or a wait for the other player's pads) freezes
+       guest time while output keeps real time. A ring the game fills must feed
+       the device into its fill instead of stopping 50 ms past the frozen
+       cursor: that drained the queue and cut every voice it carried. */
+    buffer = real_clock_buffer(passed, 2000u);
+    call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
+    pump_at(20u, 20u, passed);
+    pump_at(40u, 40u, passed);
+    *passed &= expect(submitted(40u, 20.0f), "a filled ring starts at the guest cursor");
+    /* The game fills 300 ms (600 bytes) ahead of the 40 ms cursor, then Unlock
+       commits it, as the retail call does. */
+    call(0x001c75ddu, (uint32_t[]){buffer, 80u, 600u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    call(0x001c6b77u, (uint32_t[]){buffer, 0u, 0u, 0u, 0u}, 5u, passed);
+    for (uint32_t i = 1u; i <= 30u; ++i) {
+        pump_at(40u, 40u + 10u * i, passed);
+        *passed &= expect(submitted(20u, 30.0f + 10.0f * (float)i), "a filled ring plays into its fill");
+    }
+    calls = recomp_test_dsound_output_calls();
+    pump_at(40u, 350u, passed);
+    *passed &= expect(recomp_test_dsound_output_calls() == calls, "a filled ring waits at its fill");
+    call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
+
+    /* Without an Unlock, the next Lock commits the span the game filled. */
+    buffer = real_clock_buffer(passed, 2000u);
+    call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
+    pump_at(20u, 20u, passed);
+    pump_at(40u, 40u, passed);
+    call(0x001c75ddu, (uint32_t[]){buffer, 80u, 600u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    pump_at(40u, 50u, passed);
+    *passed &= expect(submitted(20u, 40.0f), "an uncommitted fill keeps the 50 ms bound");
+    call(0x001c75ddu, (uint32_t[]){buffer, 680u, 600u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    pump_at(40u, 150u, passed);
+    *passed &= expect(submitted(200u, 50.0f), "the next Lock commits the fill");
+    pump_at(40u, 250u, passed);
+    *passed &= expect(submitted(200u, 150.0f), "a committed fill plays past 50 ms");
+    pump_at(40u, 340u, passed);
+    *passed &= expect(submitted(180u, 250.0f), "a committed fill plays into its end");
+    calls = recomp_test_dsound_output_calls();
+    pump_at(40u, 350u, passed);
+    *passed &= expect(recomp_test_dsound_output_calls() == calls, "a committed fill waits at its end");
+    call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
+
+    /* A fill shorter than the bound keeps the 50 ms bound as a floor. */
+    buffer = real_clock_buffer(passed, 2000u);
+    call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
+    pump_at(20u, 20u, passed);
+    pump_at(40u, 40u, passed);
+    *passed &= expect(submitted(40u, 20.0f), "a small fill starts at the guest cursor");
+    call(0x001c75ddu, (uint32_t[]){buffer, 80u, 20u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    call(0x001c6b77u, (uint32_t[]){buffer, 0u, 0u, 0u, 0u}, 5u, passed);
+    pump_at(40u, 50u, passed);
+    *passed &= expect(submitted(20u, 40.0f), "a small fill plays on");
+    pump_at(40u, 60u, passed);
+    *passed &= expect(submitted(20u, 50.0f), "a small fill keeps the 50 ms floor");
+    pump_at(40u, 90u, passed);
+    *passed &= expect(submitted(60u, 60.0f), "a small fill plays to the floor");
+    calls = recomp_test_dsound_output_calls();
+    pump_at(40u, 100u, passed);
+    *passed &= expect(recomp_test_dsound_output_calls() == calls, "the floor still stops a small fill");
+    call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
+
+    /* A fill the cursor has already passed does not grant a lap. */
+    buffer = real_clock_buffer(passed, 2000u);
+    call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
+    pump_at(20u, 20u, passed);
+    pump_at(200u, 200u, passed); /* resync at a 200 ms cursor */
+    call(0x001c75ddu, (uint32_t[]){buffer, 0u, 100u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    call(0x001c6b77u, (uint32_t[]){buffer, 0u, 0u, 0u, 0u}, 5u, passed);
+    pump_at(200u, 210u, passed);
+    *passed &= expect(submitted(20u, 200.0f), "a passed fill leaves output at the cursor");
+    pump_at(200u, 250u, passed);
+    *passed &= expect(submitted(80u, 210.0f), "a passed fill keeps the 50 ms floor");
+    calls = recomp_test_dsound_output_calls();
+    pump_at(200u, 260u, passed);
+    *passed &= expect(recomp_test_dsound_output_calls() == calls, "a fill ending behind the cursor grants no lap");
+    call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
+
+    /* A fill that wraps the ring end is ahead when the cursor lies inside it. */
+    buffer = real_clock_buffer(passed, 2000u);
+    call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
+    pump_at(20u, 20u, passed);
+    pump_at(975u, 975u, passed); /* resync at a 975 ms cursor, 1950 bytes */
+    call(0x001c75ddu, (uint32_t[]){buffer, 1900u, 300u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    call(0x001c6b77u, (uint32_t[]){buffer, 0u, 0u, 0u, 0u}, 5u, passed);
+    pump_at(975u, 985u, passed);
+    *passed &= expect(submitted(20u, 975.0f), "a wrapped fill starts at the guest cursor");
+    pump_at(975u, 1085u, passed);
+    *passed &= expect(submitted(200u, 985.0f), "a wrapped fill plays on across the ring end");
+    pump_at(975u, 1100u, passed);
+    *passed &= expect(submitted(30u, 85.0f), "a wrapped fill plays into its end");
+    calls = recomp_test_dsound_output_calls();
+    pump_at(975u, 1110u, passed);
+    *passed &= expect(recomp_test_dsound_output_calls() == calls, "a wrapped fill stops at its end");
+    call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
+
+    /* A fill of the whole ring, a 1000 ms lap, plays at most 300 ms ahead of
+       the stalled cursor: a stall that outlasts the bound waits for the
+       cursor instead of carrying the sound a whole fill ahead of the picture. */
+    buffer = real_clock_buffer(passed, 2000u);
+    call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
+    pump_at(20u, 20u, passed);
+    pump_at(40u, 40u, passed);
+    call(0x001c75ddu, (uint32_t[]){buffer, 0u, 2000u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    call(0x001c6b77u, (uint32_t[]){buffer, 0u, 0u, 0u, 0u}, 5u, passed);
+    for (uint32_t i = 1u; i <= 3u; ++i) {
+        pump_at(40u, 40u + 100u * i, passed);
+        *passed &= expect(submitted(200u, 40.0f + 100.0f * (float)(i - 1u)), "a whole-buffer fill plays on");
+    }
+    calls = recomp_test_dsound_output_calls();
+    pump_at(40u, 440u, passed);
+    *passed &= expect(recomp_test_dsound_output_calls() == calls, "a whole-buffer fill stops 300 ms ahead");
+    pump_at(140u, 540u, passed);
+    *passed &= expect(submitted(200u, 340.0f), "a whole-buffer fill follows the cursor past the bound");
+    call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
+
+    /* A redundant SetFrequency keeps the fill it was timed for. */
+    buffer = real_clock_buffer(passed, 2000u);
+    call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
+    pump_at(20u, 20u, passed);
+    pump_at(40u, 40u, passed);
+    call(0x001c75ddu, (uint32_t[]){buffer, 80u, 600u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    call(0x001c6b77u, (uint32_t[]){buffer, 0u, 0u, 0u, 0u}, 5u, passed);
+    pump_at(40u, 50u, passed);
+    *passed &= expect(submitted(20u, 40.0f), "the frequency case starts at the guest cursor");
+    call(0x001c7afbu, (uint32_t[]){buffer, 1000u}, 2u, passed);
+    pump_at(40u, 150u, passed);
+    *passed &= expect(submitted(200u, 50.0f), "a redundant SetFrequency keeps the fill");
+    pump_at(40u, 250u, passed);
+    *passed &= expect(submitted(200u, 150.0f), "a redundant SetFrequency plays on into the fill");
+    call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
+
+    /* A Lock after the Unlock keeps the fill that Unlock committed. */
+    buffer = real_clock_buffer(passed, 2000u);
+    call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
+    pump_at(20u, 20u, passed);
+    pump_at(40u, 40u, passed);
+    call(0x001c75ddu, (uint32_t[]){buffer, 80u, 600u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    call(0x001c6b77u, (uint32_t[]){buffer, 0u, 0u, 0u, 0u}, 5u, passed);
+    pump_at(40u, 50u, passed);
+    *passed &= expect(submitted(20u, 40.0f), "the relock case starts at the guest cursor");
+    call(0x001c75ddu, (uint32_t[]){buffer, 0u, 20u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    pump_at(40u, 150u, passed);
+    *passed &= expect(submitted(200u, 50.0f), "an untimed Lock keeps the committed fill");
+    call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
+
+    /* A small fill ending at the cursor was just heard: no lap, the floor stays. */
+    buffer = real_clock_buffer(passed, 2000u);
+    call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
+    pump_at(20u, 20u, passed);
+    pump_at(200u, 200u, passed); /* resync at a 200 ms cursor, 400 bytes */
+    call(0x001c75ddu, (uint32_t[]){buffer, 380u, 20u, OUT, OUT + 4u, OUT + 8u, OUT + 12u, 0u}, 8u, passed);
+    call(0x001c6b77u, (uint32_t[]){buffer, 0u, 0u, 0u, 0u}, 5u, passed);
+    pump_at(200u, 210u, passed);
+    pump_at(200u, 250u, passed);
+    *passed &= expect(submitted(80u, 210.0f), "a small fill at the cursor keeps the 50 ms floor");
+    calls = recomp_test_dsound_output_calls();
+    pump_at(200u, 260u, passed);
+    *passed &= expect(recomp_test_dsound_output_calls() == calls, "a small fill at the cursor grants no lap");
+    call(0x001c6b7cu, (uint32_t[]){buffer}, 1u, passed);
+
     /* A muted span neither plays nor moves the place; a long freeze resyncs it. */
     buffer = real_clock_buffer(passed, 2000u);
     call(0x001c7b33u, (uint32_t[]){buffer, 0u, 0u, 1u}, 4u, passed);
