@@ -438,7 +438,37 @@ def install_costumes(play):
         shutil.rmtree(staging, ignore_errors=True)
 
 
-def build(source, movies=True, extractor=None, costumes=True):
+def build_runner(work, generated, manifest, ebp, version, windows):
+    """Builds the desktop runner from the lifted program; returns its build folder."""
+    build_dir = runner_dir(version)
+    # A build folder cannot change generator; earlier Windows builds used
+    # Visual Studio, then Ninja with w64devkit's GCC.
+    generator = ["-G", "MinGW Makefiles" if windows else "Ninja", "-DCMAKE_BUILD_TYPE=Release"]
+    cache = build_dir / "CMakeCache.txt"
+    if cache.exists() and f"CMAKE_GENERATOR:INTERNAL={generator[1]}\n" not in cache.read_text(errors="replace"):
+        shutil.rmtree(build_dir)
+    if windows:
+        generator += ["-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++"]
+    if sys.platform.startswith("linux"):
+        generator.append("-DRECOMP_FETCH_SDL3=ON")  # used only when the system has no SDL3
+    run_logged(["cmake", "-S", ROOT / "recomp-runtime", "-B", build_dir, *generator,
+                f"-DRECOMP_PROGRAM_DIR={generated.as_posix()}",
+                f"-DRECOMP_PROGRAM_MANIFEST_SHA256={manifest}",
+                f"-DRECOMP_PROGRAM_EBP_EXPECTED={ebp}",
+                f"-DRECOMP_DOA3_JP={'ON' if version['jp'] else 'OFF'}",
+                f"-DRECOMP_DOA3_EUR={'ON' if version['eur'] else 'OFF'}"], work / "configure.log")
+    # Linux builds the settings launcher beside the runner; SteamOS has no compiler.
+    # Windows also builds the Vulkan runner, which the launcher's Renderer setting picks.
+    targets = ["recomp_program_runner"] + (["recomp_launcher"] if sys.platform.startswith("linux") else [])
+    if windows:
+        targets.append("recomp_program_runner_vulkan")
+    run_logged(["cmake", "--build", build_dir, "--parallel", str(build_jobs()),
+                "--target", *targets], work / "build.log")
+    return build_dir
+
+
+def build(source, movies=True, extractor=None, costumes=True, android=False, android_install=False):
+    """Builds the desktop runner, or with android the APK, which it returns."""
     windows = sys.platform == "win32"
     disc = find_disc(source, movies, extractor)
     xbe, version = disc_version(disc)
@@ -446,7 +476,10 @@ def build(source, movies=True, extractor=None, costumes=True):
     print(f"Dead or Alive 3 {version['name']}", flush=True)
     print(f"Linking the disc into private/{play}" + ("" if movies else " without movies"), flush=True)
     prepare_play_disc(disc, movies, play)
-    if windows:
+    if android:
+        import android_build  # brings its own CMake, Ninja and compilers
+        android_build.prepare()
+    elif windows:
         os.environ["PATH"] = os.pathsep.join(map(str, windows_tools() + [os.environ["PATH"]]))
         shutil.rmtree(ROOT / "private" / "w64devkit-2.11.0", ignore_errors=True)  # 0.5's toolchain, 720 MB
     elif shutil.which("cmake") is None:
@@ -484,38 +517,23 @@ def build(source, movies=True, extractor=None, costumes=True):
     if (manifest, ebp) != (version["program"], version["ebp"]):
         raise ValueError(f"Generated program {manifest} differs from the validated {version['program']}")
 
-    build_dir = runner_dir(version)
-    # A build folder cannot change generator; earlier Windows builds used
-    # Visual Studio, then Ninja with w64devkit's GCC.
-    generator = ["-G", "MinGW Makefiles" if windows else "Ninja", "-DCMAKE_BUILD_TYPE=Release"]
-    cache = build_dir / "CMakeCache.txt"
-    if cache.exists() and f"CMAKE_GENERATOR:INTERNAL={generator[1]}\n" not in cache.read_text(errors="replace"):
-        shutil.rmtree(build_dir)
-    if windows:
-        generator += ["-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++"]
-    if sys.platform.startswith("linux"):
-        generator.append("-DRECOMP_FETCH_SDL3=ON")  # used only when the system has no SDL3
-    run_logged(["cmake", "-S", ROOT / "recomp-runtime", "-B", build_dir, *generator,
-                f"-DRECOMP_PROGRAM_DIR={generated.as_posix()}",
-                f"-DRECOMP_PROGRAM_MANIFEST_SHA256={manifest}",
-                f"-DRECOMP_PROGRAM_EBP_EXPECTED={ebp}",
-                f"-DRECOMP_DOA3_JP={'ON' if version['jp'] else 'OFF'}",
-                f"-DRECOMP_DOA3_EUR={'ON' if version['eur'] else 'OFF'}"], work / "configure.log")
-    # Linux builds the settings launcher beside the runner; SteamOS has no compiler.
-    # Windows also builds the Vulkan runner, which the launcher's Renderer setting picks.
-    targets = ["recomp_program_runner"] + (["recomp_launcher"] if sys.platform.startswith("linux") else [])
-    if windows:
-        targets.append("recomp_program_runner_vulkan")
-    run_logged(["cmake", "--build", build_dir, "--parallel", str(build_jobs()),
-                "--target", *targets], work / "build.log")
+    if android:
+        apk = android_build.build(work, generated, manifest, ebp, version)
+    else:
+        build_dir = build_runner(work, generated, manifest, ebp, version, windows)
     disc = drop_owned_extraction(disc, ROOT / "private" / play)
     (ROOT / "private" / "disc-path.txt").write_text(str(disc) + "\n", encoding="utf-8")
-    # What is installed, for the launchers and the play scripts.
-    record_install(version["name"], play, xbe.name, build_dir)
     # Earlier builds' generated programs; the build folder now uses this one.
     for old in (ROOT / "private").glob("program-????????"):
         if old != work:
             shutil.rmtree(old, ignore_errors=True)
+    if android:
+        # The mod costumes live in the PC's saves, which the device does not get.
+        if android_install:
+            android_build.install(apk, ROOT / "private" / play)
+        return apk
+    # What is installed, for the launchers and the play scripts.
+    record_install(version["name"], play, xbe.name, build_dir)
     if costumes and not version["eur"]:  # Europe saves under another title ID
         try:
             install_costumes(play)
@@ -532,13 +550,25 @@ def main():
     parser.add_argument("--extractor", help="extract-xiso to use instead of the one on PATH")
     parser.add_argument("--costumes", action=argparse.BooleanOptionalAction, default=True,
                         help="Add Gultigargar's and usagiZ's mod costumes (about 220 MB download) once")
+    parser.add_argument("--android", action="store_true",
+                        help="Build an Android APK instead of the desktop runner; needs a JDK 17 or newer "
+                             "and downloads about 1 GB of Android tools once (docs/android.md)")
+    parser.add_argument("--android-install", action="store_true",
+                        help="With --android, install the APK and copy the play folder to the adb device")
     args = parser.parse_args()
+    if args.android_install and not args.android:
+        parser.error("--android-install needs --android")
     try:
-        build(args.source, ask_movies(args.source) if args.movies is None else args.movies,
-              args.extractor, args.costumes)
+        apk = build(args.source, ask_movies(args.source) if args.movies is None else args.movies,
+                    args.extractor, args.costumes, args.android, args.android_install)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Build failed: {error}", file=sys.stderr)
         return 1
+    if args.android:
+        print(f"Build complete: {apk}. "
+              + ("It is installed with the disc; start DOA3 on the device." if args.android_install
+                 else "Install it and copy the disc as docs/android.md describes."))
+        return 0
     installed = json.loads((ROOT / "private" / "build.json").read_text(encoding="utf-8"))["version"]
     print(f"Build complete: Dead or Alive 3 {installed}. "
           + ("Choose START GAME in Launcher.exe, or run DOA3.exe, to play." if sys.platform == "win32"

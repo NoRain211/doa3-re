@@ -2,7 +2,8 @@
 
 The runner also builds natively for macOS (Apple Silicon or Intel) and Linux
 x86-64, including SteamOS. It is the same lifted program and runtime as the
-Windows build. Only the host layer differs:
+Windows build. Only the host layer differs. An Android APK, in test, builds
+from any of the three with `--android`; see [android.md](android.md).
 
 | | Windows | macOS | Linux |
 |---|---|---|---|
