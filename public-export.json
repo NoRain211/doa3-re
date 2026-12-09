@@ -79,6 +79,7 @@
     "docs/doa3-jp-test.md",
     "docs/doa3-pp.md",
     "docs/doa3-eur-test.md",
+    "docs/doa3-select.md",
     "docs/rollback-netcode.md",
     "tools/doa3/manual_functions.json",
     "tools/doa3/seed_functions.json",
