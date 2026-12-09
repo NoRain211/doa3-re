@@ -18,6 +18,7 @@ them.
 | `RECOMP_D3D_WIDESCREEN` | Any value except `0` reports the dashboard's 16:9 setting to the game and shows it at 16:9. The 3D view widens; the HUD and menus keep their 4:3 shape in the center. `16:10`, `64:27` (2560x1080) or another `W:H` from 4:3 to 4:1 renders that shape instead. Online sessions and replays always render 16:9 and fit it to the window. |
 | `RECOMP_FREE_CAMERA` | `1` lets F1, `` ` `` or the right stick's click take the camera and fly it ([Free camera](free-camera.md)); its other options are listed there. |
 | `RECOMP_AUDIO_GAIN` | Master gain from 0 to 1, default 1. 0 or an invalid value mutes output. |
+| `RECOMP_JUKEBOX` | The Jukebox's folder: albums (`<album>/tracks.txt`), `doa3/names.txt` and `assignments.txt`. Default `jukebox` beside `private/`. Assignments replace the game's music from the `Z:` cache's `bgm.afs`, offline only (`recomp-runtime/jukebox.h`). |
 | `RECOMP_D3D_FOG` | `0` disables the host table-fog model, for before/after comparisons. |
 | `RECOMP_D3D_WATER` | On by default. `0` keeps the game's own Forest and Beach water instead of the host's (reflections, depth color, caustics and foam; [water](doa3-d3d-draw.md#water)). |
 

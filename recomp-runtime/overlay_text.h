@@ -35,10 +35,12 @@ bool recomp_overlay_empty(const RecompOverlayText *text);
 
 /* Each source keeps its own overlay, so one clearing its text leaves the
    other's. The presenter draws the first non-empty one in this order: the
-   quit prompt covers the free camera's panel until it closes. */
+   quit prompt covers the free camera's panel until it closes, and either
+   covers the Jukebox's now-playing toast. */
 typedef enum RecompOverlaySource {
     RECOMP_OVERLAY_QUIT_PROMPT,
     RECOMP_OVERLAY_FREE_CAMERA,
+    RECOMP_OVERLAY_JUKEBOX_TOAST,
     RECOMP_OVERLAY_SOURCES,
 } RecompOverlaySource;
 

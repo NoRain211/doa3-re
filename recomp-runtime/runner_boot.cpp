@@ -11,6 +11,7 @@ extern "C" {
 #include "fiber_adapter.h"
 #include "free_camera_adapter.h"
 #include "input_host_win32.h"
+#include "jukebox.h"
 #include "perf_overlay.h"
 #include "save_transaction.h"
 #include "netplay_session.h"
@@ -251,6 +252,10 @@ void bootGuest()
        and never online; off, input samples and task switches go unhooked. */
     recomp_free_camera_install(recomp_netplay_session_enabled() || recomp_synctest_enabled());
     recomp_menu_quit_install();
+    /* Online, replays, SyncTest and input logs read the disc's music bytes,
+       before the guest opens bgm.afs. */
+    recomp_jukebox_install(recomp_netplay_session_enabled() || recomp_synctest_enabled() ||
+        bootConfig.deterministic);
 
     if (!recomp_dispatch(xbe.selectedEntryPoint)) {
         std::cerr << "recomp runner: entry point is not registered\n";

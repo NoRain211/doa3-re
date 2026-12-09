@@ -333,6 +333,7 @@ add_executable(recomp_runtime_test
     kernel_memory.c
     kernel_memory_test.c
     kernel_file.c
+    afs_slots.c
     kernel_file_save_test.c
     save_transaction.cpp
     kernel_rtl.c
@@ -440,6 +441,7 @@ if(RECOMP_ENTRY_SOURCE)
         kernel_device.c
         kernel_interrupt.c
         kernel_file.c
+        afs_slots.c
         save_transaction.cpp
         kernel_memory.c
         kernel_rtl.c
@@ -709,6 +711,10 @@ if(RECOMP_PROGRAM_DIR)
         free_camera_adapter.c
         menu_quit.c
         quit_icon.c
+        jukebox.c
+        jukebox_import.c
+        jukebox_toast.c
+        adx_decoder.c
         scene_freeze.c
         scene_freeze_adapter.c
         quit_prompt.c
@@ -765,6 +771,7 @@ if(RECOMP_PROGRAM_DIR)
         kernel_device.c
         kernel_interrupt.c
         kernel_file.c
+        afs_slots.c
         save_transaction.cpp
         kernel_memory.c
         kernel_rtl.c
@@ -996,13 +1003,18 @@ if(NOT MSVC)
     target_link_libraries(recomp_menu_quit_test PRIVATE m)
 endif()
 add_executable(recomp_overlay_text_test overlay_text.c overlay_text_test.c)
-# The ADX codec and the encoder tools/import_soundtrack.py runs.
+# The Jukebox: the ADX codec, bgm.afs's slots (afs_slots.c), the player and
+# its now-playing toast, and the encoder tools/import_soundtrack.py runs.
 add_executable(recomp_adx_decoder_test adx_decoder.c adx_decoder_test.c)
 add_executable(recomp_adx_encoder_test adx_encoder.c adx_decoder.c adx_encoder_test.c)
 add_executable(recomp_adx_encode adx_encode_tool.c adx_encoder.c adx_decoder.c)
+add_executable(recomp_afs_slots_test afs_slots.c afs_slots_test.c)
+add_executable(recomp_jukebox_test jukebox_test.c afs_slots.c adx_encoder.c adx_decoder.c)
+add_executable(recomp_jukebox_toast_test jukebox_toast_test.c overlay_text.c)
 if(NOT MSVC)
     target_link_libraries(recomp_adx_encoder_test PRIVATE m)
     target_link_libraries(recomp_adx_encode PRIVATE m)
+    target_link_libraries(recomp_jukebox_test PRIVATE m)
 endif()
 add_executable(recomp_scene_freeze_test scene_freeze.c scene_freeze_test.c)
 add_executable(recomp_screenshot_test screenshot.c screenshot_test.c)
@@ -1046,6 +1058,9 @@ add_test(NAME recomp-runtime-menu-quit COMMAND recomp_menu_quit_test)
 add_test(NAME recomp-runtime-overlay-text COMMAND recomp_overlay_text_test)
 add_test(NAME recomp-runtime-adx-decoder COMMAND recomp_adx_decoder_test)
 add_test(NAME recomp-runtime-adx-encoder COMMAND recomp_adx_encoder_test)
+add_test(NAME recomp-runtime-afs-slots COMMAND recomp_afs_slots_test)
+add_test(NAME recomp-runtime-jukebox COMMAND recomp_jukebox_test)
+add_test(NAME recomp-runtime-jukebox-toast COMMAND recomp_jukebox_toast_test)
 add_test(NAME recomp-runtime-scene-freeze COMMAND recomp_scene_freeze_test)
 add_test(NAME recomp-runtime-screenshot COMMAND recomp_screenshot_test)
 add_test(NAME recomp-runtime-xbox-adpcm COMMAND recomp_xbox_adpcm_test)

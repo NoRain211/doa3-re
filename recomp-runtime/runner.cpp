@@ -3,7 +3,9 @@
 #include "runner_boot.h"
 #ifdef RECOMP_FULL_PROGRAM
 #include "xapi_time_adapter.h"
+#include "afs_slots.h"
 #include "audio_output.h"
+#include "jukebox.h"
 #include "custom_music.h"
 #include "soundtrack_adapter.h"
 #include "d3d_presenter.h"
@@ -327,6 +329,7 @@ void onPresent(std::uint32_t swap)
     ++inputFrame;
     recomp_input_adapter_next_frame();
     recomp_netplay_session_on_swap(swap);
+    recomp_jukebox_pump();
 }
 
 namespace {
@@ -1077,6 +1080,17 @@ std::vector<AnalogPulse> inputAnalogPulses;
     std::atexit([] {
         recomp_soundtrack_shutdown(); // closes decoders before Media Foundation stops
         recomp_music_shutdown();
+    });
+    {
+        // The Jukebox (jukebox.h): RECOMP_JUKEBOX, else jukebox/ beside private/
+        // (the launchers start the runner there). Every bgm.afs slot must hold
+        // its largest track; each boot's install applies the assignments.
+        recomp_afs_slots_reserve(recomp_jukebox_prepare(recomp_disc_root_path, std::getenv("RECOMP_JUKEBOX")));
+        recomp_afs_slots_install((std::string(recomp_disc_root_path) + "/bgm.afs").c_str());
+    }
+    std::atexit([] {
+        recomp_jukebox_shutdown();
+        recomp_afs_slots_shutdown();
     });
     std::atexit(recomp_input_host_stop_vibration);
     std::atexit(recomp_netplay_session_exit);
