@@ -698,6 +698,8 @@ if(RECOMP_PROGRAM_DIR)
         d3d_draw_adapter.c
         costume_inject.c
         costume_teams.c
+        combo_hud.c
+        combo_hud_model.c
         suit_recipe.c
         suit_joints.c
         suit_hands.c
@@ -707,6 +709,8 @@ if(RECOMP_PROGRAM_DIR)
         body_joints.c
         free_camera.c
         free_camera_adapter.c
+        hud_text.c
+        hud_text_doa3.c
         menu_quit.c
         vs_cpu.c
         cpu_costume.c
@@ -1219,6 +1223,15 @@ add_test(NAME recomp-runtime-doa3-pp COMMAND recomp_doa3_pp_test)
 
 add_executable(recomp_costume_pages_test costume_pages.c costume_pages_test.c)
 add_test(NAME recomp-runtime-costume-pages COMMAND recomp_costume_pages_test)
+
+add_executable(recomp_hud_text_test hud_text.c hud_text_test.c)
+add_test(NAME recomp-runtime-hud-text COMMAND recomp_hud_text_test)
+
+add_executable(recomp_combo_hud_model_test combo_hud_model.c combo_hud_model_test.c)
+if(NOT MSVC)
+    target_link_libraries(recomp_combo_hud_model_test PRIVATE m)
+endif()
+add_test(NAME recomp-runtime-combo-hud-model COMMAND recomp_combo_hud_model_test)
 
 add_executable(recomp_math_test recomp_math.c recomp_math_test.c)
 add_test(NAME recomp-runtime-math COMMAND recomp_math_test)

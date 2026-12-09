@@ -11,6 +11,8 @@
 #include "stop_report.h"
 #include "cri_adxm_adapter.h"
 #include "free_camera_adapter.h"
+#include "combo_hud.h"
+#include "hud_text.h"
 #include "menu_quit.h"
 #include "cpu_costume.h"
 #include "select_memory.h"
@@ -237,3 +239,13 @@ extern void sub_000C55D0_gen(void);
 void sub_000C55D0(void) { recomp_select_memory_init(sub_000C55D0_gen); }
 extern void sub_000C7200_gen(void);
 void sub_000C7200(void) { recomp_select_memory_confirm(sub_000C7200_gen); }
+
+/* The frame's 2D pass (hud_text_doa3.c): the runner's readouts are queued into
+   the list it flushes, so they are drawn by the game's own sprite flush. */
+extern void sub_00065500_gen(void);
+void sub_00065500(void) { recomp_hud_text_frame(sub_00065500_gen); }
+
+/* The combo damage pass (combo_hud.c): the lone-hit readout reads each
+   frame's damage before the pass consumes it. */
+extern void sub_000B91E0_gen(void);
+void sub_000B91E0(void) { recomp_combo_hud_damage_pass(sub_000B91E0_gen); }

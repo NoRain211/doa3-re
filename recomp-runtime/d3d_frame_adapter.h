@@ -67,6 +67,7 @@ extern void (*recomp_d3d_frame_boundary_hook)(uint32_t swap_counter);
 /* Optional host hooks that draw over a shown frame's target just before its
    Present, in this order. Each owner sets only its own slot. */
 enum {
+    RECOMP_D3D_OVERLAY_COMBO_HUD, /* the combo damage under the hit counter, under any menu */
     RECOMP_D3D_OVERLAY_NETPLAY, /* the netplay menu or session screens */
     RECOMP_D3D_OVERLAY_PERF,    /* the frame rate readout, last so the menu's backdrop never covers it */
     RECOMP_D3D_OVERLAY_HOOKS,

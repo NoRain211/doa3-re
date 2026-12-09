@@ -17,6 +17,10 @@ them.
 | `RECOMP_D3D_SMAA` | Any value except `0` enables SMAA. Direct3D 11 only. |
 | `RECOMP_D3D_WIDESCREEN` | Any value except `0` reports the dashboard's 16:9 setting to the game and shows it at 16:9. The 3D view widens; the HUD and menus keep their 4:3 shape in the center. `16:10`, `64:27` (2560x1080) or another `W:H` from 4:3 to 4:1 renders that shape instead. Online sessions and replays always render 16:9 and fit it to the window. |
 | `RECOMP_FREE_CAMERA` | `1` lets F1, `` ` `` or the right stick's click take the camera and fly it ([Free camera](free-camera.md)); its other options are listed there. |
+| `RECOMP_COMBO_DAMAGE` | `0` hides the combo's damage, which the host draws under the game's hit counter outside Sparring (launcher.json `comboDamage`, on by default). |
+| `RECOMP_CRITICAL_STUN` | `0` leaves out the darker segment that shows a critical stun's allowance on the life bar, USA 3.0 only; Japan 3.1 and Europe 3.2 draw their own (`criticalStun`, on by default). Off online. |
+| `RECOMP_LIFE_BAR_COLOUR` | Recolours the life bars: `default`, `red`, `orange`, `gold`, `yellow`, `lime`, `green`, `teal`, `cyan`, `sky`, `blue`, `indigo`, `purple`, `magenta`, `pink`, `white`, `silver` or `custom` (`lifeBarColour`). A reddish colour turns the damage trail's far end gold. Off online. |
+| `RECOMP_LIFE_BAR_CUSTOM` | The `custom` colour as `RRGGBB`, white when missing (`lifeBarCustom`, set in `private/launcher.json`). |
 | `RECOMP_AUDIO_GAIN` | Master gain from 0 to 1, default 1. 0 or an invalid value mutes output. |
 | `RECOMP_D3D_FOG` | `0` disables the host table-fog model, for before/after comparisons. |
 | `RECOMP_D3D_WATER` | On by default. `0` keeps the game's own Forest and Beach water instead of the host's (reflections, depth color, caustics and foam; [water](doa3-d3d-draw.md#water)). |

@@ -15,6 +15,8 @@
 #include "cri_adxm_adapter.h"
 #include "kernel_abi.h"
 #include "free_camera_adapter.h"
+#include "combo_hud.h"
+#include "hud_text.h"
 #include "menu_quit.h"
 #include "cpu_costume.h"
 #include "select_memory.h"
@@ -187,6 +189,16 @@ void sub_0006DD10(void) { recomp_menu_quit_draw(sub_0006DD10_gen); }
 extern void sub_000D6420_gen(void);
 void sub_000D6420(void) { recomp_menu_quit_update(sub_000D6420_gen); }
 
+/* The frame's 2D pass (hud_text_doa3.c), its argument in EAX: the runner's
+   readouts are queued into the list it flushes. */
+extern void sub_00069390_gen(void);
+void sub_00069390(void) { recomp_hud_text_frame(sub_00069390_gen); }
+
+/* The combo damage pass (combo_hud.c): the lone-hit readout reads each
+   frame's damage before the pass consumes it. */
+extern void sub_000BF020_gen(void);
+void sub_000BF020(void) { recomp_combo_hud_damage_pass(sub_000BF020_gen); }
+
 /* D3D8 3925 draw, binding and render-state APIs. */
 void sub_001DE290(void) { recomp_program_manual_call(0x001de290u); }
 
@@ -244,6 +256,9 @@ void sub_0006BD30(void)
 /* Europe entry point -> the address its adapter is keyed by. Only these reach
    the adapters: other USA keys can be unrelated Europe functions. */
 static const uint32_t jp_manual[][2] = {
+    /* The life bar draw callbacks (combo_hud.c). */
+    {0x0006afb0u, 0x00067110u},
+    {0x0006aff0u, 0x00067140u},
     {0x0018d2a4u, 0x00164f50u},
     {0x0018d330u, 0x00164fdcu},
     {0x0018d343u, 0x00164fefu},

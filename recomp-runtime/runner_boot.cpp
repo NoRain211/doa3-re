@@ -21,6 +21,8 @@ extern "C" {
 extern "C" {
 #include "kernel_abi.h"
 #include "native_fiber.h"
+#include "combo_hud.h"
+#include "hud_text.h"
 #include "menu_quit.h"
 #include "overlay_text.h"
 #include "quit_prompt.h"
@@ -261,6 +263,10 @@ void bootGuest()
     recomp_cpu_costume_install(fixedPicks);
     recomp_stage_select_install(fixedPicks);
     recomp_select_memory_install("private/last-picks.json", fixedPicks);
+    recomp_hud_text_install();
+    /* The combo damage, critical segment and life bar colour (combo_hud.c). */
+    recomp_combo_hud_install(recomp_netplay_session_enabled() || recomp_synctest_enabled());
+    recomp_d3d_overlay_hooks[RECOMP_D3D_OVERLAY_COMBO_HUD] = recomp_combo_hud_overlay;
 
     if (!recomp_dispatch(xbe.selectedEntryPoint)) {
         std::cerr << "recomp runner: entry point is not registered\n";

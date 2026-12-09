@@ -1,5 +1,6 @@
 #include "program_manual.h"
 #ifdef RECOMP_FULL_PROGRAM
+#include "combo_hud.h"
 #include "doa3_collision_adapter.h"
 #include "costume_pages_adapter.h"
 #include "doa3_pp.h"
@@ -317,6 +318,10 @@ RecompFunction recomp_lookup_manual(uint32_t guest_address)
     if (costume != NULL) return costume;
     /* DOA3 auto-save, hand-written in save_adapter.c around the save journal. */
     if (guest_address == 0x00021930u) return recomp_save_lookup_manual(guest_address);
+    /* Temporary game seam: the life bar draw callbacks, which the game calls
+       through a pointer, wrapped for the colour and critical segment. */
+    RecompFunction hud = recomp_combo_hud_lookup_manual(guest_address);
+    if (hud != NULL) return hud;
 #endif
     /* DOA3: XPP input entry points (XAPILIB 3911) on the native input model. */
     RecompFunction function = recomp_input_lookup_manual(guest_address);
