@@ -152,3 +152,97 @@ readout in the counter's slot; any damage while the defender is still in its
 reaction (motion class neither 0 nor one of its own moves) adds to it; the
 next hit once the defender is free starts over. A rollback would sample a
 frame twice, so the readout is off online; the combo line itself stays on.
+
+## Sparring's training readouts
+
+`frame_data.c` (frame data and skill info), `frame_meter.c` and
+`hold_feedback.c` are game-free models ported from the DOA2U port, tested by
+`recomp-runtime-frame-data`, `-frame-meter` and `-hold-feedback`.
+`frame_data_doa3.c` binds them, draws text through `hud_text` and the meter's
+bars through the host overlay. Each readout is opt-in and off online:
+
+| setting | readout |
+|---|---|
+| `RECOMP_FRAME_DATA` | each side's last move: its own startup, active and recovery frames, then ON HIT, ON GUARD or CRITICAL and the frame advantage |
+| `RECOMP_FRAME_METER` | two rows of blocks, one a frame, coloured by phase, with the exchange's startup, total and advantage |
+| `RECOMP_HOLD_FEEDBACK` | after P1 (side 0) holds an active strike: HOLD OK with its timing, or HOLD FAILED and the hold that catches it |
+| `RECOMP_SKILL_INFO` | each side's last move: STRIKE, HOLD, THROW or DOWN ATTACK, its move id and strike priority |
+
+**USA 3.0 only.** Japan 3.1 and Europe 3.2 bind nothing (`DOA3(usa, 0, 0)`)
+and add no wrapper: their fighters, interaction resolver (Japan `0x000b7180`,
+Europe `0x000b73c0`), hold resolver (`0x000afcf0`, `0x000aff30`, same
+convention), section table (`0x005a0cf4`, `0x005a1734`) and hold grade
+(`0x009b2464`, `0x0096d4c4`) were matched, but not the phase, new-motion and
+actionable fields or Japan's frame record scaling (it divides by a ratio).
+
+### Fighter fields (USA 3.0)
+
+Fighter s is `0x00484c48 + 0x68 s`; the record is the DOA2U side record moved
+down 4 bytes, with the same fields.
+
+| field | offset | evidence |
+|---|---|---|
+| character data bank | + 0x03 | section lookup `0x0009e9a0`; a bank past 3 reads bank 0 |
+| move id (`u16`) | + 0x2e | move start `0x000aa6b0` writes it |
+| paired (plays the partner's move) | + 0x32 | set by `0x000a6a20`, cleared by `0x000aa6b0`; section 0 reads swap the side |
+| motion class | + 0x33 | section 0 entry + 3 for move ids under 0x4000 (`0x000aa83f`) |
+| phase: 0 startup, 1 active, 2 recovery | + 0x39 | hit detection runs only at 1 (`0x0007a380`); the frame tracker picks frame record word 0, 1 or 2 by it (`0x00012b04`) |
+| new motion | + 0x3c | set by every move start, cleared by the motion script's start (`0x0008a67c`) |
+| actionable: guard or hit stun over | + 0x48 | `0x000114d0` counts class 7 or 9 with it as free |
+| holdable window | + 0x49 | the hold resolver needs attacker class 2 or 3 with it (`0x000ad7de`) |
+| combo flag / hit count | + 0x5c / + 0x5d | written together by the strike hit path (`0x000b3980`) |
+
+Motion classes proven from the code: 0 free; 2 and 3 strikes (the only
+classes hit detection and the hold catch take); 5 hold attempt; 7 guard stun
+(guard reactions `0x42cb`, `0x42cc`); 8 critical stun (`0x000b0580`); 9 hit
+stun; 14 down attack; 16 throw attempt (the throw resolver needs it at phase
+1); 4 and 6 the attacker, 10 and 11 the defender, of a connected throw or
+hold. Classes 1, 12, 13 and 15 are not confirmed (DOA2U: jump, downed,
+wake-up, grounded reaction); the meter reads them as idle and a measurement
+that reaches them ends without an advantage, so a knockdown shows ON HIT with
+no number.
+
+### Character data (USA 3.0)
+
+The section table of bank b is the pointer at `0x004889bc + 0x1c b`, holding
+0x21 section pointers.
+
+| section | layout | evidence |
+|---|---|---|
+| 0 | 8 bytes a move: + 3 class, + 4 hit slot | `0x000a5f80`, `0x000ad390` |
+| 2 | 0x24 bytes a hit slot: + 0x18 attack category (`u16`), + 0x1e strike priority (`u8`) | catch lookup `0x000ad39a`; clash compare `0x000a6f50` |
+| 3 | catch rows: `u16` at `(slot * 12 + category) * 2`, 0xFFFF no catch | row entry `0x000a7540` |
+| 0x14 | 12 bytes a move: startup, active, recovery (`u16`) | loader `0x000a70e0`; scaled by the float at `0x002fd558`, rounded, while `0x0048e613` is set |
+
+A paired move's frame record is not shown: which side the loader is given for
+one is not confirmed.
+
+### Seams and other addresses (USA 3.0)
+
+| item | address | use |
+|---|---|---|
+| interaction resolver | `0x000b4580` | wrapped; both fighters are sampled after it, once a game frame (skipped while the fight tasks are suspended) |
+| hold resolver | `0x000ad860` | wrapped; cdecl, holder at esp+4, al 1 on a reversal; called for each side from `0x000b4817` and `0x000b4825` |
+| hold timing grade | `0x0085baa8 + attacker` | written inside the hold resolver (`0x000ada40` → `0x000af680`): 1 late (x1.5), 2 (x1.25), 3 early |
+| battle mode | `0x0048a528` | Sparring 7, its Training 11 (copied from the menu's `0x0047e723`) |
+| hold motions | 0x72 to 0x77 | range test `0x000a7b20`; Sparring's COM action list names 0x72 HIGH, 0x74 MID PUNCH, 0x75 MID KICK, 0x76 LOW |
+
+The hold the attack needs comes from the holder's own catch rows for those
+four holds, in that order, at the attack's category (its section 2 entry
+below 0xFFEB, as `0x000ad320` indexes it). The game's middle-hold fallback,
+where 0x74 and 0x75 can use each other's row under a per-player flag, is not
+modelled: a miss whose own row says it catches shows nothing, so the advice
+never contradicts the game's verdict.
+
+### Not confirmed
+
+- Nothing on this page has been run in game; the layout of the readouts
+  (y 268 to 436 in the 640x480 HUD) was not checked against Sparring's own
+  panel.
+- Which on-screen popup each counter level names, so frame data shows no
+  counter tag.
+- The base damage field's width (section 2 + 0x23 in DOA2U), so skill info
+  shows no damage.
+- Section 2 category values beyond their use as a catch-row index; hold
+  motions 0x73 and 0x77.
+- Sparring with the player on side 1: hold feedback judges side 0.

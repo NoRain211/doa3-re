@@ -700,6 +700,10 @@ if(RECOMP_PROGRAM_DIR)
         costume_teams.c
         combo_hud.c
         combo_hud_model.c
+        frame_meter.c
+        frame_data.c
+        frame_data_doa3.c
+        hold_feedback.c
         suit_recipe.c
         suit_joints.c
         suit_hands.c
@@ -1232,6 +1236,15 @@ if(NOT MSVC)
     target_link_libraries(recomp_combo_hud_model_test PRIVATE m)
 endif()
 add_test(NAME recomp-runtime-combo-hud-model COMMAND recomp_combo_hud_model_test)
+
+add_executable(recomp_frame_meter_test frame_meter.c frame_meter_test.c)
+add_test(NAME recomp-runtime-frame-meter COMMAND recomp_frame_meter_test)
+
+add_executable(recomp_frame_data_test frame_data.c frame_meter.c frame_data_test.c)
+add_test(NAME recomp-runtime-frame-data COMMAND recomp_frame_data_test)
+
+add_executable(recomp_hold_feedback_test hold_feedback.c hold_feedback_test.c)
+add_test(NAME recomp-runtime-hold-feedback COMMAND recomp_hold_feedback_test)
 
 add_executable(recomp_math_test recomp_math.c recomp_math_test.c)
 add_test(NAME recomp-runtime-math COMMAND recomp_math_test)

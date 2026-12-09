@@ -21,6 +21,10 @@ them.
 | `RECOMP_CRITICAL_STUN` | `0` leaves out the darker segment that shows a critical stun's allowance on the life bar, USA 3.0 only; Japan 3.1 and Europe 3.2 draw their own (`criticalStun`, on by default). Off online. |
 | `RECOMP_LIFE_BAR_COLOUR` | Recolours the life bars: `default`, `red`, `orange`, `gold`, `yellow`, `lime`, `green`, `teal`, `cyan`, `sky`, `blue`, `indigo`, `purple`, `magenta`, `pink`, `white`, `silver` or `custom` (`lifeBarColour`). A reddish colour turns the damage trail's far end gold. Off online. |
 | `RECOMP_LIFE_BAR_CUSTOM` | The `custom` colour as `RRGGBB`, white when missing (`lifeBarCustom`, set in `private/launcher.json`). |
+| `RECOMP_FRAME_DATA` | Any value except `0` shows each side's last move in Sparring: its startup, active and recovery frames and its frame advantage on hit or guard ([HUD text](doa3-hud-text.md#sparrings-training-readouts)). USA 3.0 only. Off online. |
+| `RECOMP_FRAME_METER` | Any value except `0` shows Sparring's frame meter: a block a frame for each side and the exchange's startup, total and advantage. USA 3.0 only. Off online. |
+| `RECOMP_HOLD_FEEDBACK` | Any value except `0` says, after P1 holds in Sparring, whether the hold caught and which hold an attack needed. USA 3.0 only. Off online. |
+| `RECOMP_SKILL_INFO` | Any value except `0` shows each side's last move kind, id and strike priority in Sparring. USA 3.0 only. Off online. |
 | `RECOMP_AUDIO_GAIN` | Master gain from 0 to 1, default 1. 0 or an invalid value mutes output. |
 | `RECOMP_D3D_FOG` | `0` disables the host table-fog model, for before/after comparisons. |
 | `RECOMP_D3D_WATER` | On by default. `0` keeps the game's own Forest and Beach water instead of the host's (reflections, depth color, caustics and foam; [water](doa3-d3d-draw.md#water)). |

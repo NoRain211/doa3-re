@@ -12,6 +12,7 @@
 #include "cri_adxm_adapter.h"
 #include "free_camera_adapter.h"
 #include "combo_hud.h"
+#include "frame_data_doa3.h"
 #include "hud_text.h"
 #include "menu_quit.h"
 #include "cpu_costume.h"
@@ -249,3 +250,10 @@ void sub_00065500(void) { recomp_hud_text_frame(sub_00065500_gen); }
    frame's damage before the pass consumes it. */
 extern void sub_000B91E0_gen(void);
 void sub_000B91E0(void) { recomp_combo_hud_damage_pass(sub_000B91E0_gen); }
+
+/* Sparring's training readouts (frame_data_doa3.c): the interaction resolver,
+   once a game frame, and the hold resolver it calls for each side. */
+extern void sub_000B4580_gen(void);
+void sub_000B4580(void) { recomp_frame_data_resolve(sub_000B4580_gen); }
+extern void sub_000AD860_gen(void);
+void sub_000AD860(void) { recomp_hold_feedback_resolver(sub_000AD860_gen); }
