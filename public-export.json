@@ -152,6 +152,10 @@
   ],
   "byte_literal_exceptions": [
     {
+      "sha256": "3f3cf4397ee73087e6acbff0799e127fc2a50e34a86653a4791ad717776190a6",
+      "reason": "Synthetic ADX header (encoding 3, 18-byte frames, 4 bits, stereo, cutoff 500 Hz, 40 samples, the public (c)CRI signature) in adx_decoder_test.c, copied from DOA2U's public source; field layout from public ADX documentation, not retail bytes."
+    },
+    {
       "sha256": "3678064993b9a107c5cd38e2cd987029c88ad69b623c1d0e77efb39613a22e4a",
       "reason": "The default matchmaker's host:port XORed with 0x5a in netplay_menu.cpp; the runner's own server setting, not retail data."
     },
