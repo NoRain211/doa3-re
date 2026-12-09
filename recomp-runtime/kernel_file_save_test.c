@@ -1158,29 +1158,42 @@ int recomp_kernel_file_save_test(void)
     /* A rewind closes what was opened after the snapshot and puts positions back. */
     {
         void *snapshot = malloc(recomp_kernel_file_state_size());
+        void *again = malloc(recomp_kernel_file_state_size());
         const uint32_t first = create_file(guest_file, GENERIC_READ, 1u, &status, &passed);
         const uint32_t second = create_file(guest_file, GENERIC_READ, 1u, &status, &passed);
         uint32_t later;
-        passed &= expect("snapshot buffer", snapshot != NULL);
-        if (snapshot != NULL) {
+        passed &= expect("snapshot buffer", snapshot != NULL && again != NULL);
+        if (snapshot != NULL && again != NULL) {
             passed &= expect("position before snapshot", set_information(second, 14u, 3u, 8u, &passed) == 0u);
+            /* The snapshot packs the open handles, so stale bytes past them must not matter. */
+            memset(snapshot, 0xaa, recomp_kernel_file_state_size());
+            memset(again, 0x55, recomp_kernel_file_state_size());
             recomp_kernel_file_state_save(snapshot);
+            recomp_kernel_file_state_save(again);
+            passed &= expect("equal saves compare equal", recomp_kernel_file_state_equal(snapshot, again, 0u));
             passed &= expect("position after snapshot", set_information(second, 14u, 1u, 8u, &passed) == 0u);
             later = create_file(guest_file, GENERIC_READ, 1u, &status, &passed);
             passed &= expect("open after snapshot", status == 0u && later != 0u &&
                 set_information(later, 14u, 7u, 8u, &passed) == 0u);
+            memset(again, 0x55, recomp_kernel_file_state_size());
+            recomp_kernel_file_state_save(again);
+            passed &= expect("moved position and extra handle differ", !recomp_kernel_file_state_equal(snapshot, again, 0u));
             passed &= expect("snapshot restorable", recomp_kernel_file_state_restorable(snapshot));
             recomp_kernel_file_state_restore(snapshot);
             passed &= expect("restored position", query_information(second, 14u, 8u, &passed) == 0u &&
                 *recomp_memory_u32(TEST_INFORMATION) == 3u);
+            memset(again, 0x55, recomp_kernel_file_state_size());
+            recomp_kernel_file_state_save(again);
+            passed &= expect("restore reproduces the snapshot", recomp_kernel_file_state_equal(snapshot, again, 0u));
             /* An unknown handle reads as a zero-filled pseudo file. */
             passed &= expect("later handle closed", query_information(later, 14u, 8u, &passed) == 0u &&
                 *recomp_memory_u32(TEST_INFORMATION) == 0u);
             passed &= close_file(first, &passed);
             passed &= expect("closed handle blocks restore", !recomp_kernel_file_state_restorable(snapshot));
             passed &= close_file(second, &passed);
-            free(snapshot);
         }
+        free(snapshot);
+        free(again);
     }
 
 cleanup:

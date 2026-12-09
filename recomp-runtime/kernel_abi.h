@@ -89,6 +89,8 @@ extern const RecompSyncTestModule recomp_kernel_thread_fiber_module;
 size_t recomp_kernel_file_state_size(void);
 void recomp_kernel_file_state_save(void *state);
 void recomp_kernel_file_state_restore(const void *state);
+/* The snapshot packs the open handles; the equal function skips the stale rest. */
+bool recomp_kernel_file_state_equal(const void *left, const void *right, size_t size);
 /* False when a saved handle has since been closed; it cannot be reopened. */
 bool recomp_kernel_file_state_restorable(const void *state);
 /* Queued DPCs and IRQL, which a rewind has to put back. */

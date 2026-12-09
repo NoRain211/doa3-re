@@ -39,10 +39,13 @@ typedef struct Allocation {
 } Allocation;
 
 static Allocation allocations[MAX_ALLOCATIONS];
+/* One past the last slot ever filled; every slot from here on is zero. */
+static size_t allocation_high_water;
 
 void recomp_kernel_memory_reset(void)
 {
     memset(allocations, 0, sizeof allocations);
+    allocation_high_water = 0u;
 }
 
 static uint32_t effective_size(uint32_t size)
@@ -103,6 +106,7 @@ static Allocation *track_allocation(
                 .kind = kind,
                 .active = 1,
             };
+            if (i >= allocation_high_water) allocation_high_water = i + 1u;
             return &allocations[i];
         }
     }
@@ -144,6 +148,8 @@ static Allocation *reuse_allocation(
         *head = (Allocation){
             .base = best->base, .capacity = best_head, .kind = best->kind,
         };
+        if ((size_t)(head - allocations) >= allocation_high_water)
+            allocation_high_water = (size_t)(head - allocations) + 1u;
         best->base += best_head;
         best->capacity -= best_head;
     }
@@ -156,6 +162,7 @@ static Allocation *reuse_allocation(
                     .capacity = best->capacity - capacity,
                     .kind = best->kind,
                 };
+                if (i >= allocation_high_water) allocation_high_water = i + 1u;
                 best->capacity = capacity;
                 break;
             }
@@ -594,8 +601,45 @@ static void bridge_xe_unload_section(void)
     kernel_return(1u, status);
 }
 
-const RecompSyncTestModule recomp_kernel_memory_module = {"allocations", sizeof allocations,
-    .live = allocations, .reset = recomp_kernel_memory_reset};
+/* Only the slots below the high-water mark are saved; the rest of the block is
+   stale, so compare with memory_state_equal. */
+typedef struct KernelMemoryState {
+    uint32_t count;
+    Allocation allocations[MAX_ALLOCATIONS];
+} KernelMemoryState;
+
+static void memory_state_save(void *state)
+{
+    static const Allocation empty;
+    KernelMemoryState *out = state;
+    /* Slots free again leave the mark behind, and a saved count must match the table's contents. */
+    while (allocation_high_water != 0u &&
+           memcmp(&allocations[allocation_high_water - 1u], &empty, sizeof empty) == 0)
+        --allocation_high_water;
+    out->count = (uint32_t)allocation_high_water;
+    memcpy(out->allocations, allocations, allocation_high_water * sizeof *allocations);
+}
+
+static void memory_state_restore(const void *state)
+{
+    const KernelMemoryState *in = state;
+    if (in->count < allocation_high_water)
+        memset(allocations + in->count, 0, (allocation_high_water - in->count) * sizeof *allocations);
+    allocation_high_water = in->count;
+    memcpy(allocations, in->allocations, allocation_high_water * sizeof *allocations);
+}
+
+static bool memory_state_equal(const void *left, const void *right, size_t size)
+{
+    const KernelMemoryState *a = left, *b = right;
+    (void)size;
+    return a->count == b->count &&
+        memcmp(a->allocations, b->allocations, a->count * sizeof *a->allocations) == 0;
+}
+
+const RecompSyncTestModule recomp_kernel_memory_module = {"allocations",
+    sizeof(KernelMemoryState), memory_state_save, memory_state_restore, memory_state_equal,
+    .reset = recomp_kernel_memory_reset};
 
 size_t recomp_kernel_memory_stack_ranges(RecompRamRange *ranges, size_t capacity)
 {
