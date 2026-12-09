@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Versus against the CPU with one controller** in the USA build. With one
+  pad, Versus opens on the main menu; pick Single Battle, then both fighters
+  and the stage. The CPU plays at the Options' Story Mode difficulty, and
+  the result menu's Again and Character Select keep the match against the
+  CPU. Again re-rolls a fighter picked as Random, as with two players. Tag
+  Battle still needs two controllers.
+- **Random CPU costumes** (`RECOMP_CPU_RANDOM_COSTUME=1`) in every build:
+  CPU opponents in Story, Time Attack and Survival wear a random costume
+  from those the select screen offers.
+- **Stage Select opens on Random** in every mode and build
+  (`RECOMP_RANDOM_STAGE_DEFAULT=0` keeps the old third row).
+- **Remembered picks** (`RECOMP_REMEMBER_PICKS=1`, off by default) in every
+  build: each pad's Character Select starts on its last character and
+  costume, and Stage Select on the last stage.
+
 ## 0.8.2 — 2026-11-28
 
 Every costume in the select menu, paged 9 rows at a time, and Quit Game

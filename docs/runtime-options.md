@@ -31,6 +31,18 @@ The launcher does not set this one:
 |---|---|
 | `RECOMP_D3D_VRR=1` | For variable-refresh displays: the game's own 60 Hz timer paces frames instead of the display's refresh. Direct3D 11 only. |
 
+### Select screens
+
+The launchers do not set these yet. All three stay off online, in SyncTest
+and in input logs, where every run must pick alike
+([select map](doa3-select.md#host-hooks)).
+
+| Variable | Effect |
+|---|---|
+| `RECOMP_CPU_RANDOM_COSTUME` | `1` dresses CPU opponents in Story, Time Attack and Survival (single and tag) in a random costume from those the select screen offers, where the game would give their default one; Story's special picks stay. |
+| `RECOMP_RANDOM_STAGE_DEFAULT` | On by default: a fresh Stage Select opens on Random in every mode. `0` keeps the game's third row. |
+| `RECOMP_REMEMBER_PICKS` | `1` starts each pad's Character Select on the character and costume row it last confirmed, and Stage Select on the last stage confirmed (not Random), kept in `private/last-picks.json`. A character still locked, or a costume row not earned, keeps the game's default. |
+
 ## Test harness
 
 | Variable | Effect |

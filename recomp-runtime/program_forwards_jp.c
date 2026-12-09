@@ -17,6 +17,9 @@
 #include "kernel_abi.h"
 #include "free_camera_adapter.h"
 #include "menu_quit.h"
+#include "cpu_costume.h"
+#include "select_memory.h"
+#include "stage_select.h"
 
 #include <inttypes.h>
 #include <stddef.h>
@@ -146,6 +149,23 @@ void sub_001907A0(void)
    field of view in first (free_camera_adapter.c). */
 extern void sub_00027720_gen(void);
 void sub_00027720(void) { recomp_free_camera_build(sub_00027720_gen); }
+
+/* The CPU opponent's costume pick, cdecl (select slot, opponent index):
+   RECOMP_CPU_RANDOM_COSTUME=1 turns its default picks random (cpu_costume.c). */
+extern void sub_00076B30_gen(void);
+void sub_00076B30(void) { recomp_cpu_costume_pick(sub_00076B30_gen); }
+
+/* Stage Select's open (0x000D8470) and row input (0x000D7930): Random by default
+   (stage_select.c). Remembered picks (select_memory.c): a pad's reset
+   (0x000CD4E0, record in ESI, cursor in AL) and the costume confirm (0x000CC760). */
+extern void sub_000D8470_gen(void);
+void sub_000D8470(void) { recomp_stage_select_open(sub_000D8470_gen); }
+extern void sub_000D7930_gen(void);
+void sub_000D7930(void) { recomp_stage_select_input(sub_000D7930_gen); }
+extern void sub_000CD4E0_gen(void);
+void sub_000CD4E0(void) { recomp_select_memory_reset(sub_000CD4E0_gen); }
+extern void sub_000CC760_gen(void);
+void sub_000CC760(void) { recomp_select_memory_confirm(sub_000CC760_gen); }
 
 /* The main menu's Quit Game entry (menu_quit.c): the entry list (0x000CDCB0),
    its reader by position (0x000CDC80), the two help line updates

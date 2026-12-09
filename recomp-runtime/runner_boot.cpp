@@ -10,6 +10,9 @@ extern "C" {
 #include "d3d_frame_adapter.h"
 #include "fiber_adapter.h"
 #include "free_camera_adapter.h"
+#include "cpu_costume.h"
+#include "select_memory.h"
+#include "stage_select.h"
 #include "input_host_win32.h"
 #include "perf_overlay.h"
 #include "save_transaction.h"
@@ -251,6 +254,13 @@ void bootGuest()
        and never online; off, input samples and task switches go unhooked. */
     recomp_free_camera_install(recomp_netplay_session_enabled() || recomp_synctest_enabled());
     recomp_menu_quit_install();
+    /* Random CPU costumes, Stage Select's Random default and remembered picks
+       stay off online and in input logs, where every run must pick alike. */
+    const bool fixedPicks = recomp_netplay_session_enabled() || recomp_synctest_enabled() ||
+        bootConfig.deterministic;
+    recomp_cpu_costume_install(fixedPicks);
+    recomp_stage_select_install(fixedPicks);
+    recomp_select_memory_install("private/last-picks.json", fixedPicks);
 
     if (!recomp_dispatch(xbe.selectedEntryPoint)) {
         std::cerr << "recomp runner: entry point is not registered\n";

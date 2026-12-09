@@ -1,9 +1,12 @@
 # DOA3 front end: modes, scenes and the select screens
 
 How the front end picks a mode, which scene runs next and what the select
-screens keep, as far as the ports need it. Addresses are USA 3.0; Japan 3.1
-and Europe 3.2 are not mapped here. Everything below was read out of the XBE
-in Ghidra (decompiler and disassembly); none of it has been played through.
+screens keep, as far as the ports need it. Addresses are USA 3.0 unless a
+table names Japan 3.1 or Europe 3.2. The first sections were read in Ghidra
+(decompiler and disassembly); the host hooks' sections, and every Japan and
+Europe address, were read from disassembly of the three XBEs side by side
+(same branches, constants and field offsets). None of it has been played
+through.
 
 ## Modes
 
@@ -103,7 +106,7 @@ The stage cursor is the byte at context `+0x1ea`, the side that chooses is
 id-to-name table used by the debug output is at `0x003692b0` (`id`, name
 pointer, eight bytes per id, ids 0 to 0x4d).
 
-## Where a host hook would sit
+## Where a host hook sits
 
 - the mode slots: `0x000cfce0` (fill), read back by the menu's update
   `0x000d0060`;
@@ -114,3 +117,134 @@ pointer, eight bytes per id, ids 0 to 0x4d).
 - the character select: `0x000c6b10` (scene), `0x000cd390` (draw),
   `0x000ca540` (costume list draw) and the costume confirm `0x000c7200`.
 
+
+## Host hooks
+
+The runtime wraps these functions from each build's `program_forwards`
+file. Every target is a function start in that build's lift.
+
+### Versus against the CPU (`vs_cpu.c`)
+
+| Hook | USA | Japan | Europe |
+|---|---|---|---|
+| mode-slot fill | `0x000cfce0` | `0x000d6c30` | `0x000d6cf0` |
+| Normal/Tag input | `0x000d1d40` | `0x000d9390` | `0x000d9450` |
+| its help line and two-pad warning | `0x000c9460` | `0x000ce800` | `0x000ce800` |
+| match hand-off | `0x000ceb20` | `0x000d5570` | `0x000d5520` |
+| fight stage label | `0x00052c20` | `0x00055c90` | `0x00055bb0` |
+| round end | `0x00077ff0` | `0x00074a30` | `0x000748b0` |
+| match end | `0x000711f0` | `0x00073870`, not a function | `0x000736f0`, not a function |
+| battle start | `0x00077a30` | `0x00072fe0`, not a function | `0x00072e20`, not a function |
+| result menu, AGAIN and CHARACTER SELECT | `0x00082780` | `0x00089000` | `0x00089150` |
+| AGAIN's pick re-roll | `0x000ce2c0` | `0x000d5e40` | `0x000d5df0` |
+
+Japan's and Europe's lifts merge the match end and the battle start into
+the fight's state dispatcher (Japan `0x00072f50`, Europe `0x00072d90`), so
+only USA binds these hooks. Japan and Europe take the Normal/Tag input's
+context as stack argument 1 (USA: ESI); the help line keeps it in ESI. Their
+Normal/Tag input accepts either owner byte `+0x234` or `+0x235` (USA:
+`+0x230`), and their warning text id is `0x4c` (USA `0x48`).
+
+| Data | USA | Japan | Europe |
+|---|---|---|---|
+| mode slots | `0x008613a8` | `0x009b7c88` | `0x00972ce8` |
+| connected pads (bit per port) | `0x005e5ed0` | `0x0073c8c8` | `0x006f7928` |
+| game mode | `0x0047e723` | `0x00596a33` | `0x00597473` |
+| battle mode (the fight's copy) | `0x0048a528` | `0x005a2858` | `0x005a3298` |
+| players (1 with two humans) | `0x0047e764` | `0x00596a74` | `0x005974b4` |
+| CPU difficulty | `0x00479d24` | `0x00591fa4` | `0x005929e4` |
+| Story difficulty | `0x00484d78` | `0x0059d088` | `0x0059dac8` |
+| picks, five per side | `0x00484c34` | `0x0059cf44` | `0x0059d984` |
+| their costumes | `0x0048a2f0` | `0x005a2620` | `0x005a3060` |
+| side records, `0x68` bytes, `+0` human flag | `0x00484c48` | `0x0059cf58` | `0x0059d998` |
+| select picks, five per side | `0x004705c4` | `0x00588838` | `0x00589278` |
+| result menu's choice (1 AGAIN, 2 CHARACTER SELECT) | `0x0048a490` | `0x005a27c0` | `0x005a3200` |
+| game mode a side's select returns to | `0x0048a2a4` | `0x005a25d4` | `0x005a3014` |
+| owner side | `0x0048899f` | `0x005a0cd7` | `0x005a1717` |
+| human sides (bit per side) | `0x00488984` | `0x005a0cbc` | `0x005a16fc` |
+| tag flag | `0x0048e612` | `0x00c59866` | `0x00c148de` |
+| front end context | `0x008610e0` | `0x009b79c0` | `0x00972a20` |
+
+The character select's costume confirm (`0x000c7200`) stores a Random pick
+as `0xff` in the select picks and the picks, with a 1 in its flag at
+`0x0048a5c0` (five per side). The hand-off rolls every `0xff` pick
+(`0x000c6100`: a random character and costume), which leaves the flag set.
+AGAIN calls `0x000ce2c0` before the next fight: it wipes the select picks of
+each side whose bit in the human sides is clear, then calls `0x000c6100`
+per side, which in game modes 2, 3, 4, 5, 9 and 0xa also rolls every
+flagged pick again. The battle start sets the human sides from each side
+record's human flag. Against the CPU only one bit is set, so the CPU side
+would get a new fighter on every AGAIN and a Random pick would not change;
+the hook sets both bits for the call, as two players have, and the fight
+then loads the re-rolled picks.
+
+### Random CPU costumes (`cpu_costume.c`)
+
+The CPU opponent's costume (cdecl select slot, opponent index; costume in
+AL) is USA `0x00072130`, Japan `0x00076b30`, Europe `0x000769b0`. Its
+helpers differ in calling convention: USA passes every argument on the
+stack, Japan and Europe the slot in AL (EAX) and the tier in DL.
+
+| | USA | Japan | Europe |
+|---|---|---|---|
+| costume by slot, tier, column | `0x000c81b0` | `0x000cd870` | `0x000cd910` |
+| costume rows the select offers | `0x000c8140` | `0x000cd7c0` | `0x000cd860` |
+| the arcade run's stage number | `0x0047e7cc` | `0x00596adc` | `0x0059751c` |
+| its opponents, up to 19 | `0x00484d3c` | `0x0059d04c` | `0x0059da8c` |
+| tiers earned, per character | `0x00487806` | `0x0059fb16` | `0x005a0556` |
+| slot to character | `0x00309cb8` | `0x002ff868` | `0x00300268` |
+| tiers, per slot | `0x0036806c` | `0x0029c70c` | `0x0029d11c` |
+| each tier's column count, per slot | `0x003680f0` | `0x0029c790` | `0x0029d1a0` |
+
+### Stage Select on Random (`stage_select.c`)
+
+Every fresh entry opens Stage Select through the open (cdecl row) with row
+2. The character select's return from a match passes the row it kept; its
+call returns to USA `0x000c6e22`, Japan `0x000cadba`, Europe `0x000cae5a`.
+Random's row is the list's row count, the second byte of its pair.
+
+| | USA | Japan | Europe |
+|---|---|---|---|
+| open | `0x000d0d60` | `0x000d8470` | `0x000d8530` |
+| row input and confirm | `0x000d0ec0` | `0x000d7930` | `0x000d79f0` |
+| list builder | `0x000c7990` | `0x000cd620` (list in EAX) | `0x000cd6c0` |
+| (first entry, row count) per list | `0x003683b4` | `0x0029ca54` | `0x0029d464` |
+| row count of the list built | `0x003683ba` | `0x0029ca5a` | `0x0029d46a` |
+| rows built | `0x00860d90` | `0x009b76c4` | `0x00972724` |
+| entries | `0x003682c0` | `0x0029c960` | `0x0029d370` |
+| Random confirmed, context offset | `+0x226` | `+0x22a` | `+0x22a` |
+
+The confirm moves the context word `+0x14c` from 1 to 2. The row is still
+`+0x1ea`, and a row's environment (0 to 2, an index into the entry's three
+ids) is the context byte at the row's index. Japan and Europe's row input
+takes the context in EDI (USA: EAX).
+
+### Remembered picks (`select_memory.c`)
+
+The context keeps a `0x38`-byte record per pad from `+0x10`: `+0` a costume
+row per cursor, `+0x13` joined, `+0x14` the character, `+0x15` the costume,
+`+0x16` the cursor, `+0x19` the fighters it has confirmed, `+0x1a` its side.
+The record layout is the same on all three. Some context fields above
+`+0x1ea` move on Japan and Europe, such as Random confirmed (`+0x226` to
+`+0x22a`) and the active pad (`+0x22f` to `+0x233`).
+
+| | USA | Japan | Europe |
+|---|---|---|---|
+| pad reset (cursor `0xff`: the side's default character) | `0x000c5460` | `0x000cd4e0` | `0x000cd580` |
+| select init | `0x000c55d0` | `0x000ca620` | `0x000ca6c0` |
+| costume confirm (AL record, context, column) | `0x000c7200` | `0x000cc760` | `0x000cc800` |
+| character to cursor | `0x000c7c00` | `0x000cd820` (AL) | `0x000cd8c0` (AL) |
+| cursor to character | `0x000c7be0` | inline | inline |
+| costume to tier | `0x000c8290` | `0x000cd900` (CL) | `0x000cd9a0` (CL) |
+| default character per side | `0x00368478` | `0x0029cb18` | `0x0029d528` |
+| cursors (u32) | `0x00368474` | `0x0029cb14` | `0x0029d524` |
+| character to cursor table | `0x00860d54` | `0x009b7688` | `0x009726e8` |
+| cursor to grid entry | `0x00860d7c` | `0x009b76b0` | `0x00972710` |
+| grid entries, 10 bytes, `+0` the character | `0x003683c0` | `0x0029ca60` | `0x0029d470` |
+
+USA's reset is thiscall (record in ECX, cursor on the stack, `ret 4`);
+Japan's and Europe's take the record in ESI and the cursor in AL. Japan's
+and Europe's select init resets every pad through it; USA's has the same
+reset written inline, so USA also wraps the init. A pad that joins later
+(USA `0x000cf290`) and the return from a match after a Random pick
+(`0x000c6b90`) reset through the function.
