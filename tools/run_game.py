@@ -31,11 +31,12 @@ def keyboard_map():
     if not isinstance(bindings, dict):
         raise ValueError("private/keyboard.json must be an object such as {\"a\": \"Space\"}")
     for action, key in bindings.items():
-        if action not in KEY_ACTIONS or not isinstance(key, str) or key.upper() not in KEY_CODES:
+        if action not in KEY_ACTIONS or not isinstance(key, str) or (key != "" and key.upper() not in KEY_CODES):
             raise ValueError(f"private/keyboard.json: cannot bind {action!r} to {key!r}; buttons are "
                              f"{', '.join(KEY_ACTIONS)}; keys are A-Z, 0-9, F1-F9, F12, Up, Down, Left, Right, "
                              "Enter, Backspace, Space, Tab, Shift, Ctrl and Esc")
-    return ",".join(f"{action}={KEY_CODES[key.upper()]:x}" for action, key in bindings.items())
+    return ",".join(f"{action}={KEY_CODES[key.upper()]:x}" if key else f"{action}=0"
+                    for action, key in bindings.items())
 
 
 def runner(version):
@@ -184,11 +185,14 @@ def launcher_settings():
         settings = json.loads((ROOT / "private" / "launcher.json").read_text(encoding="utf-8"))
         # Settings saved before 16:10 hold a widescreen flag.
         screen = settings.get("screen") or ("16:9" if settings.get("widescreen") else "4:3")
+        raw_port = settings.get("keyboardPort", 0)
+        keyboard_port = max(0, min(3, int(raw_port))) if not isinstance(raw_port, bool) else 0
         return {"RECOMP_D3D_SCALE": f"{int(settings.get('height', 480)) / 480:.4f}",
                 "RECOMP_D3D_MSAA": str(int(settings.get("msaa", 1))),
                 "RECOMP_D3D_WIDESCREEN": "0" if screen == "4:3" else str(screen),
                 "RECOMP_AUDIO_GAIN": f"{int(settings.get('volume', 100)) / 100:.4f}",
-                "RECOMP_FREE_CAMERA": "1" if settings.get("free_camera") else "0"}
+                "RECOMP_FREE_CAMERA": "1" if settings.get("free_camera") else "0",
+                "RECOMP_KEYBOARD_PORT": str(keyboard_port)}
     except (OSError, ValueError, TypeError, AttributeError, OverflowError):
         return {}
 
@@ -201,6 +205,8 @@ def main():
                         help="Also synchronize presentation to the display")
     parser.add_argument("--version", metavar="NAME",
                         help='Play this installed version, such as "Japan 3.1", instead of the remembered one')
+    parser.add_argument("--keyboard-port", type=int, choices=(0, 1, 2, 3), default=None,
+                        help="Player port the keyboard controls (0=P1 .. 3=P4)")
     args = parser.parse_args()
     version = chosen_version(args.version)
     if version is None:
@@ -234,6 +240,9 @@ def main():
     env.pop("RECOMP_WATCHDOG_MS", None)
     for name, value in launcher_settings().items():
         env.setdefault(name, value)
+    if args.keyboard_port is not None:
+        env["RECOMP_KEYBOARD_PORT"] = str(args.keyboard_port)
+    env.setdefault("RECOMP_KEYBOARD_SETTINGS", str(ROOT / "private" / "keyboard.json"))
     try:
         keymap = keyboard_map()
     except ValueError as error:
