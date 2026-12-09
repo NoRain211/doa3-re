@@ -284,9 +284,16 @@ static bool archive_audio(FILE *file, const uint8_t *table, uint32_t entry)
 
 /* DOA3's own music: each entry of the disc's bgm.afs that holds at least a
    second of ADX, by index; the archive's filler entry does not. USA and
-   DOA3++ hold 25 tracks, Japan and Europe 26. The archive names nothing, so a
-   track is "Track N" for entry N - 1, keyed trackNN in names.txt and
-   assignments.txt. */
+   DOA3++ hold 25 tracks, Japan and Europe 26. The archive names nothing, so
+   entries are keyed "00".."25" in names.txt and assignments.txt (matching
+   tools/jukebox_editor.cs) and given DOA3's soundtrack names by default. */
+static const char *const DOA3_TRACK_NAMES[] = {
+    "Kasumi", "Leon", "Gen Fu", "Zack", "Omega", "Leifang", "Jann Lee", "Tina", "Bass",
+    "Ryu Hayabusa", "Ayane", "Helena", "Hayate", "Brad Wong", "Hitomi", "Christie", "Bayman",
+    "Character Select", "Name Entry", "Training", "Tokyo Game Show Demo", "Short Jingle",
+    "Amazing (Aerosmith)", "Home Tonight (Aerosmith)", "Nine Lives (Aerosmith)", "Staff Roll",
+};
+
 static void load_doa3(Album *album)
 {
     snprintf(album->tab, sizeof album->tab, "DOA3");
@@ -304,8 +311,11 @@ static void load_doa3(Album *album)
         for (uint32_t i = 0u; i < count; ++i) {
             if (!archive_audio(file, table, i)) continue;
             Track track = {0};
-            snprintf(track.name, sizeof track.name, "Track %u", (unsigned)i + 1u);
-            snprintf(track.file, sizeof track.file, "track%02u", (unsigned)i + 1u);
+            if (i < sizeof DOA3_TRACK_NAMES / sizeof DOA3_TRACK_NAMES[0])
+                snprintf(track.name, sizeof track.name, "%s", DOA3_TRACK_NAMES[i]);
+            else
+                snprintf(track.name, sizeof track.name, "Track %02u", (unsigned)i);
+            snprintf(track.file, sizeof track.file, "%02u", (unsigned)i);
             snprintf(track.path, sizeof track.path, "%s", path);
             track.entry = (int)i;
             track.offset = le32(table + 8u * i);
@@ -698,6 +708,8 @@ static bool online_now;         /* no previews over the game */
 
 static int find_album(const char *tab)
 {
+    /* JukeboxEditor writes "GAME" for DOA3's own disc album (album 0). */
+    if (album_count > 0u && same_name(tab, "GAME")) return 0;
     for (unsigned a = 0u; a < album_count; ++a)
         if (same_name(albums[a].tab, tab)) return (int)a;
     return -1;
@@ -785,7 +797,7 @@ static void forget_start(void)
 
 /* The one line a save writes itself; the player's own comments stay. */
 static const char ASSIGNMENT_HEADER[] =
-    "# The Jukebox's assignments: the game's music<TAB>album<TAB>track file. Set in game.\n";
+    "# The Jukebox's assignments: the game's music slot<TAB>album<TAB>track file. Set in game.\n";
 
 /* A save rewrites the assignments it holds and keeps every line it does not:
    an album that is missing for now, a music entry this build does not list,

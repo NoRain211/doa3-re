@@ -227,15 +227,14 @@ static void test_target_names(void)
 {
     target_count = 2u;
     memset(targets, 0, sizeof targets);
-    snprintf(targets[0].file, sizeof targets[0].file, "track01");
-    snprintf(targets[0].name, sizeof targets[0].name, "Track 1");
-    snprintf(targets[1].file, sizeof targets[1].file, "track02");
-    snprintf(targets[1].name, sizeof targets[1].name, "Track 2");
+    snprintf(targets[0].file, sizeof targets[0].file, "00");
+    snprintf(targets[0].name, sizeof targets[0].name, "Kasumi");
+    snprintf(targets[1].file, sizeof targets[1].file, "01");
+    snprintf(targets[1].name, sizeof targets[1].name, "Leon");
     targets[1].entry = 1;
-    CHECK(find_target("track01") == 0);
-    CHECK(find_target("TRACK01") == 0);
-    CHECK(find_target("track02") == 1);
-    CHECK(find_target("track03") == -1);
+    CHECK(find_target("00") == 0);
+    CHECK(find_target("01") == 1);
+    CHECK(find_target("02") == -1);
     target_count = 0u;
 }
 
@@ -296,21 +295,22 @@ static void test_disc_album(const char *base)
     snprintf(path, sizeof path, "%s/doa3", jukebox_root);
     make_folder(path);
     snprintf(path, sizeof path, "%s/doa3/names.txt", jukebox_root);
-    write_file(path, "track03 = Stage Theme\n", 22u);
+    write_file(path, "02 = Stage Theme\n", 17u);
     recomp_jukebox_prepare(disc, jukebox_root);
     CHECK(album_count >= 1u && strcmp(albums[0].tab, "DOA3") == 0);
+    CHECK(find_album("GAME") == 0);
     CHECK(albums[0].count == 2u);
     if (albums[0].count == 2u) {
-        CHECK(strcmp(albums[0].tracks[0].file, "track01") == 0 && strcmp(albums[0].tracks[0].name, "Track 1") == 0);
+        CHECK(strcmp(albums[0].tracks[0].file, "00") == 0 && strcmp(albums[0].tracks[0].name, "Kasumi") == 0);
         CHECK(albums[0].tracks[0].entry == 0 && albums[0].tracks[0].offset == AFS_ENTRY);
         CHECK(albums[0].tracks[0].size == AFS_ENTRY_SIZE);
-        CHECK(strcmp(albums[0].tracks[1].file, "track03") == 0 && strcmp(albums[0].tracks[1].name, "Stage Theme") == 0);
+        CHECK(strcmp(albums[0].tracks[1].file, "02") == 0 && strcmp(albums[0].tracks[1].name, "Stage Theme") == 0);
         CHECK(albums[0].tracks[1].entry == 2);
     }
     /* names.txt gains the tracks it lacks and keeps the player's line. */
     (void)read_text(path, text, sizeof text);
-    CHECK(strstr(text, "track03 = Stage Theme") != NULL && strstr(text, "track01 = Track 1") != NULL);
-    CHECK(strstr(text, "track02") == NULL);
+    CHECK(strstr(text, "02 = Stage Theme") != NULL && strstr(text, "00 = Kasumi") != NULL);
+    CHECK(strstr(text, "01 =") == NULL);
 
     /* Without afs_slots installed nothing can be assigned, and nothing is. */
     recomp_jukebox_install(false);
@@ -413,7 +413,7 @@ static void test_assignments(const char *base)
     CHECK(assigning && !toast_online);
     CHECK(target_count == 2u);
     if (target_count == 2u) {
-        CHECK(strcmp(targets[0].file, "track01") == 0 && strcmp(targets[0].name, "Track 1") == 0);
+        CHECK(strcmp(targets[0].file, "00") == 0 && strcmp(targets[0].name, "Kasumi") == 0);
         CHECK(targets[0].entry == 0 && targets[1].entry == 1);
     }
     const uint64_t at = served_offset(0u), second_at = served_offset(1u);
@@ -469,18 +469,19 @@ static void test_assignments(const char *base)
         CHECK(assigning && !toast_online && entry_byte(at) == 'Q' && toasts == 1u);
         snprintf(path, sizeof path, "%s/assignments.txt", jukebox_root);
         (void)read_text(path, text, sizeof text);
-        CHECK(strstr(text, "track01\tDOA4\ttrack.adx") != NULL);
+        CHECK(strstr(text, "00\tDOA4\ttrack.adx") != NULL);
 
         /* The page reload keeps an assignment that still resolves. */
         recomp_jukebox_page_opened();
         CHECK(targets[0].album == doa4 && targets[0].track == track);
         CHECK(entry_byte(at) == 'Q');
 
-        /* The saved names match in any case. */
-        static const char upper[] = "TRACK01\tdoa4\tTRACK.ADX\n";
+        /* The saved names match in any case, and JukeboxEditor's GAME tab resolves to DOA3. */
+        static const char upper[] = "00\tdoa4\tTRACK.ADX\n01\tGAME\t00\n";
         write_file(path, upper, sizeof upper - 1u);
         recomp_jukebox_page_opened();
         CHECK(targets[0].album == doa4 && targets[0].track == track);
+        CHECK(targets[1].album == 0 && targets[1].track == 0);
         CHECK(entry_byte(at) == 'Q');
 
         /* A track too big for the slot fails and leaves the working one. */
@@ -495,9 +496,9 @@ static void test_assignments(const char *base)
         /* A save keeps the lines it cannot place: an album that is missing for
            now, a music entry this disc does not have, and a player's comment. */
         static const char held[] =
-            "# The Jukebox's assignments: the game's music<TAB>album<TAB>track file. Set in game.\n"
+            "# The Jukebox's assignments: the game's music slot<TAB>album<TAB>track file. Set in game.\n"
             "# A comment the player keeps.\n"
-            "track01\tDOAX\tkept.adx\ntrack26\tDOA4\ttrack.adx\n";
+            "00\tDOAX\tkept.adx\n25\tDOA4\ttrack.adx\n";
         write_file(path, held, sizeof held - 1u);
         recomp_jukebox_page_opened();
         CHECK(targets[0].album == -1 && targets[0].track == -1);
@@ -508,20 +509,20 @@ static void test_assignments(const char *base)
         CHECK(targets[1].album == doa4 && targets[1].track == track);
         CHECK(entry_byte(second_at) == 'Q');
         (void)read_text(path, text, sizeof text);
-        CHECK(strstr(text, "track02\tDOA4\ttrack.adx") != NULL);
-        CHECK(strstr(text, "track01\tDOAX\tkept.adx") != NULL);
-        CHECK(strstr(text, "track26\tDOA4\ttrack.adx") != NULL);
+        CHECK(strstr(text, "01\tDOA4\ttrack.adx") != NULL);
+        CHECK(strstr(text, "00\tDOAX\tkept.adx") != NULL);
+        CHECK(strstr(text, "25\tDOA4\ttrack.adx") != NULL);
         CHECK(strstr(text, "# A comment the player keeps.") != NULL);
         /* The save's own header is written once, not kept and written again. */
         CHECK(count_text(text, "# The Jukebox's assignments:") == 1u);
-        CHECK(count_text(text, "track01") == 1u);
+        CHECK(count_text(text, "00\tDOAX") == 1u);
 
         /* A comment longer than a 512-byte buffer: its tail looks like an
            assignment, but it stays one comment line and assigns nothing. */
         static char long_comment[640];
         memset(long_comment, 'x', 511u);
         long_comment[0] = '#';
-        snprintf(long_comment + 511, sizeof long_comment - 511u, "track02\tDOA4\ttrack.adx\n");
+        snprintf(long_comment + 511, sizeof long_comment - 511u, "01\tDOA4\ttrack.adx\n");
         write_file(path, long_comment, strlen(long_comment));
         recomp_jukebox_page_opened();
         CHECK(targets[1].album == -1 && targets[1].track == -1);
@@ -712,7 +713,7 @@ int main(void)
     snprintf(missing.name, sizeof missing.name, "Missing");
     albums[0].tracks = &missing;
     albums[0].count = 1u;
-    Target target = {"track01", "Track 1", 0, 0, 0};
+    Target target = {"00", "Kasumi", 0, 0, 0};
     CHECK(!apply(&target) && target.album == 0 && target.track == 0);
     albums[0].tracks = NULL;
     albums[0].count = 0u;
