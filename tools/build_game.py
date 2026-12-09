@@ -40,18 +40,18 @@ WINDOWS_TOOLS = [
 VERSIONS = {
     "469cb086048020d04fbc45b05fd5c470b479f06013d77d736c0ea11df5de85df": dict(
         name="Japan 3.1", recipe="doa3-jp", forwards="program_forwards_jp.c", jp=True, eur=False, suffix="-jp",
-        program="d0883e26b10492aff445b53de7f73b4436f767a232ba72b7cf442a02b6f1d8d1", ebp=0),
+        program="094ba6a70f937313c14fc193946c7421c52ba559bb91aaab664861f43647d8f4", ebp=0),
     "e523dd15d0765899a43a1824c023e0219d129e9a8b41e8213e4e645755d2bfa3": dict(
         name="USA 3.0", recipe="doa3", forwards="program_forwards.c", jp=False, eur=False, suffix="",
-        program="ac7749ae9b0a91665c613f18fa30ae71f683d4e2eecf7de8ac24cbaa054db8a3", ebp=0),
+        program="976586103af331594aa8cda07da0efde502e8d0a65c27458d1719e17c3209714", ebp=0),
     "2d1b63b072fdefcd97174afeb28a111ce9443633f3f2a12122a8dea3fca037ab": dict(
         name="Europe 3.2", recipe="doa3-eur", forwards="program_forwards_eur.c", jp=True, eur=True,
-        suffix="-eur", program="6580d45e9288f5fe260ac7f1c6144e5986721b9cef242f9f39ef2a6021e8f854", ebp=0),
+        suffix="-eur", program="96b5ace2180deecdbfa785e8790bd72ffabf121c7435c592f2f52f187c3a8a46", ebp=0),
     # DOA3++ is a mod of the Japan XBE with the same layout, saving under its own title ID.
     "efcdec5eb29d13974e9e4251574b41cbab06dde2b5d091dc3a6d9d3d6b58c030": dict(
         name="DOA3++ 1.46a", recipe="doa3-jp", forwards="program_forwards_jp.c", jp=True, eur=False, pp=True,
         suffix="-pp", title="54430000",
-        program="b92ce6d327a1538f82be41a26e783cef097a478769c682d020f344d1dd4449b0", ebp=0),
+        program="4120d7286efc796ee0d3b0fe2b3d5fd8a64ad51824aa5441bf1af6dce95c6f0b", ebp=0),
 }
 # A movie cut to its stream and audio header sectors holds no picture, so the
 # game's player ends it at once. A missing movie file stalls the game instead.
