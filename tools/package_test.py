@@ -26,6 +26,9 @@ ARTIFACTS = ROOT / "private" / "release-assets"
 # The C# compiler every Windows ships builds both exes from tools/launcher.cs and launcher_update.cs.
 CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 LAUNCHERS = {"Launcher.exe": [], "DOA3.exe": ["/define:PLAY_ONLY"]}
+# JukeboxEditor.exe names the Jukebox's tracks and assigns them, with a preview (tools/jukebox_editor.cs).
+# It is not signed with the launchers, so it is always built here.
+JUKEBOX_EDITOR = "JukeboxEditor.exe"
 # Optional private icon: fan art with Tecmo's characters and logo, so it stays untracked. The exes embed the
 # .ico; the macOS and Linux launchers load the .png from the package's private/ folder.
 ICON = ROOT / "private" / "launcher-icon.ico"
@@ -66,12 +69,12 @@ def archive(cwd, prefix):
                 yield prefix + member.name, tar.extractfile(member).read(), member.mode
 
 
-def build_launchers(out_dir, version=None):
-    """Launcher.exe (build, settings, play) and DOA3.exe (play) into out_dir."""
+def build_exes(out_dir, exes, source_names, version=None, warn_as_error=True, icon=True):
+    """exes {name: extra csc flags}, each built from tools/<source_names> into out_dir."""
     if not CSC.is_file():
         raise SystemExit(f"The launchers need Windows: {CSC} is missing")
     out_dir.mkdir(parents=True, exist_ok=True)
-    sources = [str(ROOT / "tools" / name) for name in ("launcher.cs", "launcher_update.cs")]
+    sources = [str(ROOT / "tools" / name) for name in source_names]
     with tempfile.TemporaryDirectory() as stamp_dir:
         if version:
             if not re.fullmatch(r"\d+(\.\d+){1,3}(-[0-9A-Za-z.]+)?", version):
@@ -81,10 +84,19 @@ def build_launchers(out_dir, version=None):
             stamp.write_text(f'[assembly: System.Reflection.AssemblyFileVersion("{version.split("-")[0]}")]\n'
                              f'[assembly: System.Reflection.AssemblyInformationalVersion("{version}")]\n')
             sources.append(str(stamp))
-        icon = [f"/win32icon:{ICON}"] if ICON.is_file() else []
-        for exe, flags in LAUNCHERS.items():
-            subprocess.run([str(CSC), "/nologo", "/warnaserror", "/target:winexe", "/r:System.Web.Extensions.dll",
-                            *icon, *flags, f"/out:{out_dir / exe}", *sources], check=True)
+        icon = [f"/win32icon:{ICON}"] if icon and ICON.is_file() else []
+        for exe, flags in exes.items():
+            subprocess.run([str(CSC), "/nologo", *(["/warnaserror"] if warn_as_error else []), "/target:winexe",
+                            "/r:System.Web.Extensions.dll", *icon, *flags, f"/out:{out_dir / exe}", *sources], check=True)
+
+
+def build_launchers(out_dir, version=None):
+    """Launcher.exe (build, settings, play) and DOA3.exe (play) into out_dir."""
+    build_exes(out_dir, LAUNCHERS, ("launcher.cs", "launcher_update.cs"), version)
+
+
+def build_jukebox_editor(out_dir, version=None):
+    build_exes(out_dir, {JUKEBOX_EDITOR: []}, ("jukebox_editor.cs",), version, warn_as_error=False, icon=False)
 
 
 def check_signed(folder, version):
@@ -109,7 +121,7 @@ def main():
     parser.add_argument("version", nargs="?")
     parser.add_argument("--platform", choices=("Windows", "macOS", "Linux"), default="Windows")
     parser.add_argument("--launchers", type=Path, metavar="DIR",
-                        help="only build Launcher.exe and DOA3.exe into DIR (the repository root for a checkout); "
+                        help="only build Launcher.exe, DOA3.exe and JukeboxEditor.exe into DIR (the repository root for a checkout); "
                              "a version goes into their file details")
     parser.add_argument("--signed", type=Path, metavar="DIR",
                         help="package the signed Launcher.exe and DOA3.exe from DIR "
@@ -117,6 +129,7 @@ def main():
     args = parser.parse_args()
     if args.launchers:
         build_launchers(args.launchers, args.version)
+        build_jukebox_editor(args.launchers, args.version)
         return
     if not args.version:
         parser.error("give a version, or --launchers DIR")
@@ -162,6 +175,9 @@ def main():
             else:
                 build_launchers(launchers, version)
             files += [(f"{name}/{exe}", (launchers / exe).read_bytes(), 0o755) for exe in LAUNCHERS]
+        with tempfile.TemporaryDirectory() as built:
+            build_jukebox_editor(Path(built), version)
+            files.append((f"{name}/{JUKEBOX_EDITOR}", (Path(built) / JUKEBOX_EDITOR).read_bytes(), 0o755))
     readme = ROOT / "docs" / ("building.md" if unix else "test-release.md")
     files.append((f"{name}/README.txt", readme.read_bytes(), 0o644))
     # tools/update.py reads the installed version from here; a checkout has no VERSION and is never updated.

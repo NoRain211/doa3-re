@@ -193,6 +193,12 @@ def launcher_settings():
         return {}
 
 
+def adx_encoder(runner_path):
+    """The build's recomp_adx_encode, beside its runner, or None until the runtime has one."""
+    tool = runner_path.with_name("recomp_adx_encode.exe" if sys.platform == "win32" else "recomp_adx_encode")
+    return tool if tool.is_file() else None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launcher", action="store_true",
@@ -234,6 +240,13 @@ def main():
     env.pop("RECOMP_WATCHDOG_MS", None)
     for name, value in launcher_settings().items():
         env.setdefault(name, value)
+    # The Jukebox's IMPORT DISC runs the importer with this Python; it levels and encodes with the
+    # version being played, whose build holds the encoder.
+    env["RECOMP_PYTHON"] = sys.executable
+    env["RECOMP_SOUNDTRACK_IMPORT"] = str(ROOT / "tools/import_soundtrack.py")
+    encoder = adx_encoder(runner_path)
+    if encoder is not None:
+        env["RECOMP_ADX_ENCODE"] = str(encoder)
     try:
         keymap = keyboard_map()
     except ValueError as error:

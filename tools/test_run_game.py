@@ -5,12 +5,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from package_test import build_launchers
-from run_game import chosen_version, installed_versions, keyboard_map, main, runner
+from run_game import adx_encoder, chosen_version, installed_versions, keyboard_map, main, runner
 
 
 class KeyboardMapTests(unittest.TestCase):
@@ -172,6 +173,33 @@ class InstalledVersionTests(unittest.TestCase):
                 patch("builtins.print"):
             self.assertEqual(main(), 0)
         self.assertEqual(calls[1][0], str(runner(usa)))
+
+    def test_the_jukebox_importer_and_the_builds_encoder_reach_the_game(self):
+        usa = self.install("USA 3.0", "play-disc", "build/recomp-program")
+        environments = []
+
+        def run(command, **kwargs):
+            environments.append(kwargs["env"])
+            return subprocess.CompletedProcess(command, 0)
+
+        def play():
+            for log in (self.root / "private" / "play-logs").glob("*"):
+                log.unlink()  # a log is named by the second and the process: a second play would collide
+            with patch("sys.argv", ["run_game.py"]), patch("run_game.subprocess.run", run),                     patch("run_game.play_disc", lambda version: self.root / "private" / version["play_disc"]),                     patch("builtins.print"):
+                self.assertEqual(main(), 0)
+            return environments[-1]
+
+        with patch.dict(os.environ):
+            os.environ.pop("RECOMP_ADX_ENCODE", None)
+            env = play()
+            self.assertEqual(env["RECOMP_PYTHON"], sys.executable)
+            self.assertEqual(env["RECOMP_SOUNDTRACK_IMPORT"], str(self.root / "tools/import_soundtrack.py"))
+            self.assertNotIn("RECOMP_ADX_ENCODE", env, "the runtime has no encoder until it is built")
+            self.assertIsNone(adx_encoder(runner(usa)))
+            encoder = runner(usa).with_name("recomp_adx_encode.exe" if sys.platform == "win32" else "recomp_adx_encode")
+            encoder.write_text("", encoding="utf-8")
+            self.assertEqual(adx_encoder(runner(usa)), encoder)
+            self.assertEqual(play()["RECOMP_ADX_ENCODE"], str(encoder))
 
     def test_nothing_built_plays_nothing(self):
         self.assertIsNone(chosen_version())
