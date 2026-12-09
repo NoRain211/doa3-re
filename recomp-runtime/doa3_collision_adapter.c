@@ -6,12 +6,12 @@
 
 static uint8_t *byte_at(uint32_t address)
 {
-    return recomp_memory(address, 1);
+    return recomp_memory_fast(address, 1);
 }
 
 static Doa3Fighter *fighter(unsigned index)
 {
-    return (Doa3Fighter *)recomp_memory(
+    return (Doa3Fighter *)recomp_memory_fast(
         DOA3_FIGHTERS + index * sizeof(Doa3Fighter), sizeof(Doa3Fighter));
 }
 
@@ -24,7 +24,7 @@ static uint32_t float_bits(float value)
 
 static float *float_at(uint32_t address)
 {
-    return (float *)recomp_memory(address, sizeof(float));
+    return (float *)recomp_memory_fast(address, sizeof(float));
 }
 
 /* One bridge for cdecl calls: push arguments, dispatch, reclaim the frame. */

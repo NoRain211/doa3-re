@@ -676,13 +676,13 @@ const char *frameDumpPath(RecompD3dPresenter *presenter, uint32_t present_count,
 }
 
 /* Writes BGRA rows, top row first, as a bottom-up 24-bit BMP. */
-void writeBmp(const char *path, const uint8_t *pixels, uint32_t width, uint32_t height)
+bool writeBmp(const char *path, const uint8_t *pixels, uint32_t width, uint32_t height)
 {
     const uint32_t row_bytes = width * 3u;
     const uint32_t padded = (row_bytes + 3u) & ~3u;
     const uint32_t image_bytes = padded * height;
     FILE *file = std::fopen(path, "wb");
-    if (file == nullptr) return;
+    if (file == nullptr) return false;
     uint8_t header[54]{};
     const uint32_t total = 54u + image_bytes, offset = 54u, info_size = 40u;
     const uint16_t planes = 1u, bpp = 24u;
@@ -703,7 +703,7 @@ void writeBmp(const char *path, const uint8_t *pixels, uint32_t width, uint32_t 
         for (uint32_t x = 0u; x < width; ++x) std::memcpy(&row[x * 3u], src + x * 4u, 3u);
         std::fwrite(row.data(), 1, padded, file);
     }
-    std::fclose(file);
+    return std::fclose(file) == 0;
 }
 
 SDL_GPUCommandBuffer *getCommandBuffer(RecompD3dPresenter *presenter)
@@ -3617,10 +3617,12 @@ RecompD3dPresenterError recomp_d3d_presenter_submit(
                 SDL_ReleaseGPUFence(presenter->device, fence);
                 if (const auto *pixels = static_cast<const uint8_t *>(
                         SDL_MapGPUTransferBuffer(presenter->device, dump, false))) {
-                    writeBmp(dump_path, pixels, dump_w, dump_h);
+                    const bool wrote = writeBmp(dump_path, pixels, dump_w, dump_h);
                     SDL_UnmapGPUTransferBuffer(presenter->device, dump);
-                    std::fprintf(stderr, "recomp d3d presenter: frame dump path=%s size=%ux%u present=%u\n",
-                        dump_path, dump_w, dump_h, presenter->present_count + 1u);
+                    if (wrote) {
+                        std::fprintf(stderr, "recomp d3d presenter: frame dump path=%s size=%ux%u present=%u\n",
+                            dump_path, dump_w, dump_h, presenter->present_count + 1u);
+                    }
                 }
             }
             SDL_ReleaseGPUTransferBuffer(presenter->device, dump);
