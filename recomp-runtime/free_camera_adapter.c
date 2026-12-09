@@ -6,6 +6,7 @@
 #include "free_camera.h"
 #include "free_camera_input.h"
 #include "free_camera_photo.h"
+#include "game_state.h"
 #include "input_bindings.h"
 #include "input_host_win32.h"
 #include "input_pulse_source.h"
@@ -64,6 +65,12 @@
    control outside photo mode: DOA3 acts on it (it resets training and skips
    cutscenes) before a combo could catch it.
 
+   The camera, photo mode and P work only in an offline fight
+   (recomp_free_camera_in_fight_mode: not menus, the results screen or the
+   attract demo); leaving the fight puts the camera and a freeze away. While
+   it flies the near clip plane drops from 0.3 to 0.03 so close-ups do not
+   cut into the fighters, and the game's plane goes back when it is put away.
+
    P, or START while flying, freezes the scene (scene_freeze_adapter.c);
    H or the left shoulder hides the game's 2D overlay and this panel, and .
    or the right shoulder moves a frozen scene on one frame (held, it keeps
@@ -99,6 +106,9 @@ enum {
     FIGHTERS = 4u,
     /* The task that updates and builds the cameras; it draws nothing. */
     CAMERA_TASK_FUNCTION = DOA3(0x0002D060u, 0x000235B0u, 0x00023540u),
+    /* The near clip plane every camera build projects with (0.3 from the
+       camera setup, USA 0x0002D030); the far plane follows it. */
+    NEAR_PLANE = DOA3(0x0048081Cu, 0x00598B2Cu, 0x0059956Cu),
 };
 
 /* Each fighter's bones (the costume injector's bank_base), hips first. */
@@ -140,6 +150,7 @@ static struct {
     uint32_t object;          /* the camera object flown, 0 for the next built */
     double stepped_seconds;   /* when the camera last stepped */
     RecompFreeCamera camera, home;
+    RecompFreeCameraNearPlane near_plane;
     RecompFreeCameraControls controls;
     /* Objects built in this frame and the last (bit per object). */
     uint32_t built_frame, built_now, built_last;
@@ -200,10 +211,23 @@ bool recomp_free_camera_photo_active(void)
     return state.photo.active;
 }
 
+bool recomp_free_camera_in_fight_mode(void)
+{
+    return recomp_free_camera_available() && recomp_game_fight_shown() && !recomp_game_attract_demo();
+}
+
 static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks);
 static void frozen_frame(uint32_t frame);
 static void hint_panel(void);
 static void set_active(bool active);
+
+/* Outside a fight the camera and a freeze are put away. True in a fight. */
+static bool leave_outside_fight(void)
+{
+    const bool in_fight = recomp_free_camera_in_fight_mode();
+    if (!in_fight && (state.active || recomp_scene_freeze_active())) set_active(false);
+    return in_fight;
+}
 
 bool recomp_free_camera_install(bool online)
 {
@@ -265,6 +289,9 @@ static void set_active(bool active)
     /* A frozen scene keeps building the camera while it flies. */
     recomp_scene_freeze_keep(active ? CAMERA_TASK_FUNCTION : 0u);
     if (!active) {
+        float game_near;
+        if (recomp_free_camera_near_plane_release(&state.near_plane, &game_near))
+            recomp_guest_store(NEAR_PLANE, &game_near, sizeof game_near);
         recomp_free_camera_photo_set(&state.photo, false);
         recomp_scene_freeze_set(false);
         recomp_scene_freeze_set_overlay_hidden(false);
@@ -284,7 +311,7 @@ static void set_active(bool active)
 
 bool recomp_free_camera_enter_photo(void)
 {
-    if (!recomp_free_camera_available()) return false;
+    if (!recomp_free_camera_in_fight_mode()) return false;
     recomp_free_camera_photo_set(&state.photo, true);
     if (!state.active) set_active(true);
     /* Entry freezes the scene and hides the game's 2D overlay and HUD. The
@@ -468,7 +495,8 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
     const bool r3_press = r3 && !state.r3_held && !recomp_costume_inject_menu_open();
     state.r3_held = r3;
     const bool toggle_keys = KEY(F1) || KEY(GRAVE);
-    if ((toggle_keys && !state.toggle_held) || r3_press) set_active(!state.active);
+    const bool in_fight = leave_outside_fight();
+    if (in_fight && ((toggle_keys && !state.toggle_held) || r3_press)) set_active(!state.active);
     state.toggle_held = toggle_keys;
 
     /* F2, or the pad's two shoulders together, takes photo mode, and F2 or the
@@ -481,9 +509,9 @@ static void capture(uint32_t port, RecompInputGamepad *g, uint16_t stick_clicks)
         RECOMP_FREE_CAMERA_PHOTO_ENTER && !recomp_costume_inject_menu_open())
         recomp_free_camera_enter_photo();
 
-    /* P pauses anywhere; START only while flying, since the game pauses with it.
-       Photo mode keeps its frozen scene, so the toggle waits until it is left. */
-    const bool freeze = KEY(P) || (state.active && (g->buttons & XBOX_START));
+    /* P pauses in a fight; START only while flying, since the game pauses with
+       it. Photo mode keeps its frozen scene, so the toggle waits until it is left. */
+    const bool freeze = (in_fight && KEY(P)) || (state.active && (g->buttons & XBOX_START));
     if (freeze && !state.freeze_held && recomp_free_camera_photo_allows_scene(&state.photo)) {
         const bool pause = !recomp_scene_freeze_active();
         recomp_scene_freeze_set(pause);
@@ -705,8 +733,9 @@ void recomp_free_camera_build(void (*original)(void))
         fprintf(stderr, "recomp free camera: leaving photo mode at frame %u\n",
             recomp_d3d_frame_adapter_swap_counter());
     }
-    if (state.take_at && state.builds == state.take_at && !state.active) set_active(true);
-    if (state.freeze_at && recomp_d3d_frame_adapter_swap_counter() >= state.freeze_at) {
+    const bool in_fight = leave_outside_fight();
+    if (state.take_at && state.builds == state.take_at && !state.active && in_fight) set_active(true);
+    if (state.freeze_at && in_fight && recomp_d3d_frame_adapter_swap_counter() >= state.freeze_at) {
         state.freeze_at = 0;
         fprintf(stderr, "recomp free camera: freezing at build %lu, frame %u\n", state.builds, recomp_d3d_frame_adapter_swap_counter());
         recomp_scene_freeze_set(true);
@@ -768,6 +797,13 @@ void recomp_free_camera_build(void (*original)(void))
             store(object, state.camera.position, target, state.camera.fov);
             if (!recomp_scene_freeze_active()) hint_panel();
         }
+    }
+    /* Written every build: the game's camera setup puts 0.3 back on a scene change. */
+    if (state.active) {
+        float current, tight;
+        recomp_guest_load(&current, NEAR_PLANE, sizeof current);
+        tight = recomp_free_camera_near_plane_tighten(&state.near_plane, current);
+        recomp_guest_store(NEAR_PLANE, &tight, sizeof tight);
     }
     original();
 }

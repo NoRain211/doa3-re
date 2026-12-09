@@ -1,11 +1,21 @@
 #include "free_camera.h"
 #include "free_camera_input.h"
+#include "game_state.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 static int failures;
+
+/* Guest memory for game_state.c, at the USA build's addresses. */
+enum { GAME_STATE = 0x00480b70u, ATTRACT_DEMO = 0x0048e648u, GUEST_SIZE = 0x00500000u };
+static uint8_t guest[GUEST_SIZE];
+uint8_t *recomp_memory(uint32_t address, size_t width)
+{
+    return address + width <= GUEST_SIZE ? guest + address : NULL;
+}
 
 static void check(bool condition, const char *what)
 {
@@ -115,6 +125,44 @@ int main(void)
     const float above[3] = {1.0f, 12.0f, 3.0f};
     check(recomp_free_camera_begin(&camera, eye, above, 0.8f), "begin looking straight up");
     check(camera.pitch < 1.5708f, "a vertical view is clamped below straight up");
+
+    /* The free camera's fight gate: a fight on screen (match 1, post-match 3)
+       and not the attract demo. */
+    static const struct { uint8_t state, attract; bool fight, demo; } gates[] = {
+        {0, 0, false, false}, /* front end menus */
+        {1, 0, true, false},  /* a fight, intro to KO */
+        {2, 0, false, false}, /* title */
+        {3, 0, true, false},  /* post-match, to the winner's pose */
+        {4, 0, false, false}, /* results screen */
+        {1, 1, true, true},   /* the attract loop's demo fight */
+        {2, 1, false, true},  /* back on the title after a demo */
+    };
+    for (size_t i = 0; i < sizeof gates / sizeof gates[0]; ++i) {
+        guest[GAME_STATE] = gates[i].state;
+        guest[ATTRACT_DEMO] = gates[i].attract;
+        const bool in_fight = recomp_game_fight_shown() && !recomp_game_attract_demo();
+        check(recomp_game_fight_shown() == gates[i].fight, "fight shown follows the game state");
+        check(recomp_game_attract_demo() == gates[i].demo, "attract demo follows its flag");
+        check(in_fight == (gates[i].fight && !gates[i].demo), "only a player's fight lets the camera fly");
+    }
+
+    /* The near plane: the game's is kept once and written back once. */
+    RecompFreeCameraNearPlane near_plane = {0};
+    float game_near = -1.0f;
+    check(!recomp_free_camera_near_plane_release(&near_plane, &game_near) && game_near == -1.0f,
+        "nothing to write back before the camera flies");
+    check(recomp_free_camera_near_plane_tighten(&near_plane, 0.3f) == RECOMP_FREE_CAMERA_NEAR_PLANE,
+        "flying tightens the near plane");
+    check(recomp_free_camera_near_plane_tighten(&near_plane, RECOMP_FREE_CAMERA_NEAR_PLANE) ==
+        RECOMP_FREE_CAMERA_NEAR_PLANE, "later builds keep it tight");
+    check(recomp_free_camera_near_plane_tighten(&near_plane, 0.3f) == RECOMP_FREE_CAMERA_NEAR_PLANE,
+        "a camera setup putting 0.3 back is tightened again");
+    check(recomp_free_camera_near_plane_release(&near_plane, &game_near) && game_near == 0.3f,
+        "putting the camera away writes the game's plane back");
+    check(!recomp_free_camera_near_plane_release(&near_plane, &game_near), "and only once");
+    check(recomp_free_camera_near_plane_tighten(&near_plane, 0.5f) == RECOMP_FREE_CAMERA_NEAR_PLANE &&
+        recomp_free_camera_near_plane_release(&near_plane, &game_near) && game_near == 0.5f,
+        "the next flight keeps the plane the game has then");
 
     if (failures == 0) printf("free camera test passed\n");
     return failures == 0 ? 0 : 1;

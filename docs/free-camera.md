@@ -3,9 +3,9 @@
 The free camera takes over the game's camera and flies it anywhere in the
 scene, for screenshots or a closer look at the fighters and stages. It is off
 by default. Tick **Free camera** in the launcher, or set
-`RECOMP_FREE_CAMERA=1` before the runner starts. Then, in a fight or a
-cutscene, press **F1** or **`** (backquote), or click the right stick, to
-take the camera; press again to give it back. The controls follow the DOAXBV
+`RECOMP_FREE_CAMERA=1` before the runner starts. Then, in an offline fight
+(from the intro to the winner's pose), press **F1** or **`** (backquote), or
+click the right stick, to take the camera; press again to give it back. The controls follow the DOAXBV
 port's free camera, with one change: DOA3 acts on **Back** (it resets
 training and skips cutscenes) before a combo could catch it, so no control
 outside photo mode uses Back, and the controller's screenshot is the d-pad's
@@ -13,6 +13,11 @@ right instead of Back + A.
 
 Online matches, replays and synctests turn it off: moving one game's camera or
 freezing its scene would desync the two games. It comes back in the room.
+
+Menus, the title screen, the results screen and the attract loop's demo
+fights keep the camera, photo mode and **P** off. When the game leaves the
+fight, the camera goes back to the game, photo mode ends and a frozen scene
+resumes.
 
 While it flies, the pad and keyboard are the camera's, and the game reads a
 still controller, so it ignores what moves the camera. The game itself keeps
@@ -30,7 +35,7 @@ running until you freeze it.
 | Faster / slower (held) | **Shift** / **Ctrl** | **A** / **B** |
 | Next camera the game built | **C** | **X** |
 | Back to the view it started from | **R** | **Y** |
-| Freeze / resume the game (P works anywhere, camera on or off) | **P** | **Start** (while flying) |
+| Freeze / resume the game (P works in a fight, camera on or off) | **P** | **Start** (while flying) |
 | Photo mode: take the camera, freeze the scene and hide the HUD | **F2** | **LB** + **RB** (both shoulders together) |
 | Leave photo mode: give the camera back and resume the scene | **F2** | **Back** |
 | Clean view: hide the camera HUD and, outside photo mode, the game's 2D overlay | **H** | Left shoulder (hides when let go, if the hold did not roll or step the speed) |
@@ -43,15 +48,19 @@ running until you freeze it.
 camera, freezes the game and hides the game's 2D overlay and HUD in one action,
 and shows its help strip and status panel, which the saved shot leaves out. **F2** or the
 pad's **Back** leaves it: the camera goes back to the game and the scene
-resumes. It works wherever the free camera does. Until it is left, the freeze
+resumes. It works only in an offline fight, as the free camera does. Until it is left, the freeze
 and clean-view controls, the frame step and the swimsuit keys do nothing, so
 the scene and the HUD stay as photo mode found them; the camera still flies,
 and **F12** or the d-pad's right still saves a shot.
 
-Roll, the field of view slider, the speed gears and the HUD below are ports of
-DOA2U's free camera (its #366, #380 and #488); none has been tried in a DOA3
-run yet. DOA2U's near-clip tightening and stage occlusion bypass are not
-ported: they need DOA3 addresses.
+Roll, the field of view slider, the speed gears, the HUD below, the near-clip
+tightening and the fight-only gate are ports of DOA2U's free camera (its
+#366, #380, #488 and #495); none has been tried in a DOA3 run yet. DOA2U's
+stage occlusion bypass is not ported: it needs DOA3 addresses.
+
+While the camera flies, the near clip plane drops from the game's 0.3 to
+0.03, so the camera can go close to the fighters without cutting into them.
+Giving the camera back writes the game's plane back.
 
 While the camera flies, a telemetry bar along the top edge names the mode
 (free camera or photo mode), whether the game is frozen, the camera, the speed
@@ -117,6 +126,28 @@ checked in a run.
 | Camera task | 0x0002D060 | 0x000235B0 |
 | Fighter layout task | 0x000B4AC0 | 0x000B4720 |
 | Task table, running task | 0x005E5A08, 0x005E5C4C | 0x0073C400, 0x0073C644 |
+| Near clip plane (float, 0.3) | 0x0048081C | 0x00598B2C |
+| Game state (byte: 1 match, 3 post-match) | 0x00480B70 | 0x00598E80 |
+| Attract demo flag (byte) | 0x0048E648 | 0x005A696C |
+
+Europe 3.2 keeps the near clip plane at 0x0059956C, the game state at
+0x005998C0 and the attract demo flag at 0x005A73AC.
+
+The camera build projects with one near and one far plane for every object
+(0x0048081C and 0x0047E758, far 32767), from which it builds the
+projection's depth terms at +0x1B8 and +0x1C8. They are not fields of the
+camera object; culling reads the near plane too. The camera setup (0x0002D030;
+inlined in several scene setups on Japan and Europe) writes 0.3 again on a
+scene change, so the free camera writes 0.03 before each build while it
+flies, and keeps the game's value to write back when it is given back.
+
+The fight gate reads the game state that netplay reads (`game_state.c`): a
+fight on screen is the match (1) or the post-match (3), and the results
+screen (4), title (2) and front end (0) are not. The attract loop's demo
+fights run in the match state too. The title's attract launch (0x00050060;
+Japan 0x00052DA0) sets the flag byte to 1 when it starts a demo fight, and
+the title's teardowns clear it before a player's mode starts. The flag was
+found by static analysis and has not been watched in a run.
 
 The object's fields up to the matrices sit at the same offsets on both.
 Japan's were matched by code shape: the same instructions with other
@@ -227,4 +258,6 @@ identical, the fighters stayed while frozen, the clean view left out the
 logo and the test screenshot was saved; USA 3.0 repeated its run above.
 
 Keys, the mouse and the pad buttons were not pressed in these runs; the
-test variables stand in for them.
+test variables stand in for them. These runs predate the fight-only gate:
+the attract fight now keeps the camera off, so the test variables need a
+player's fight.

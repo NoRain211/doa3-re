@@ -68,6 +68,20 @@ bool recomp_free_camera_frame(RecompFreeCamera *camera, const float point[3],
 /* The point the camera looks at, focus units ahead of the position. */
 void recomp_free_camera_target(const RecompFreeCamera *camera, float target[3]);
 
+/* The game's near clip plane, kept while the free camera tightens it to
+   RECOMP_FREE_CAMERA_NEAR_PLANE so close-ups do not cut into the fighters. */
+typedef struct RecompFreeCameraNearPlane {
+    bool saved;
+    float game;
+} RecompFreeCameraNearPlane;
+#define RECOMP_FREE_CAMERA_NEAR_PLANE 0.03f
+
+/* `current` is the game's plane now: kept the first time, then the plane to
+   write while the camera flies. */
+float recomp_free_camera_near_plane_tighten(RecompFreeCameraNearPlane *near_plane, float current);
+/* The game's plane to write back, once; false when none was kept. */
+bool recomp_free_camera_near_plane_release(RecompFreeCameraNearPlane *near_plane, float *game);
+
 #ifdef __cplusplus
 }
 #endif

@@ -113,6 +113,29 @@ int main(void)
         "letting Back go after teardown does nothing");
     check(!recomp_free_camera_photo_holds_pad(&photo), "letting Back go after teardown releases the pad");
 
+    /* Outside a fight recomp_free_camera_enter_photo() declines an enter: photo
+       mode stays off, and F2 held into a fight does not take it. */
+    recomp_free_camera_photo_reset(&photo);
+    check(recomp_free_camera_photo_sample(&photo, true, false, false) == RECOMP_FREE_CAMERA_PHOTO_ENTER,
+        "F2 on a menu asks to enter");
+    check(!photo.active && recomp_free_camera_photo_allows_scene(&photo), "a declined enter leaves photo mode off");
+    check(recomp_free_camera_photo_sample(&photo, true, false, false) == RECOMP_FREE_CAMERA_PHOTO_NONE,
+        "F2 held into a fight does not enter");
+    check(recomp_free_camera_photo_sample(&photo, false, true, false) == RECOMP_FREE_CAMERA_PHOTO_ENTER &&
+        recomp_free_camera_photo_sample(&photo, false, true, false) == RECOMP_FREE_CAMERA_PHOTO_NONE,
+        "the shoulders held after a declined enter do not repeat it");
+
+    /* The game leaving the fight mid photo mode: set_active(false) puts it away
+       with a leave pending and Back up, and the next fight starts clean. */
+    check(recomp_free_camera_photo_sample(&photo, true, false, false) == RECOMP_FREE_CAMERA_PHOTO_ENTER,
+        "F2 enters in a fight");
+    recomp_free_camera_photo_set(&photo, true);
+    check(recomp_free_camera_photo_request_leave(&photo), "a leave is pending when the fight ends");
+    recomp_free_camera_photo_set(&photo, false); /* leave_outside_fight() */
+    check(!photo.active && !photo.leave && !recomp_free_camera_photo_take_leave(&photo),
+        "leaving the fight drops photo mode and its pending leave");
+    check(!recomp_free_camera_photo_holds_pad(&photo), "with Back up the menus get the pad");
+
     if (failures == 0) printf("free camera photo test passed\n");
     return failures == 0 ? 0 : 1;
 }

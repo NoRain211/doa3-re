@@ -155,3 +155,20 @@ void recomp_free_camera_target(const RecompFreeCamera *camera, float target[3])
         target[i] = camera->position[i] + forward[i] * camera->focus;
     }
 }
+
+float recomp_free_camera_near_plane_tighten(RecompFreeCameraNearPlane *near_plane, float current)
+{
+    if (!near_plane->saved) {
+        near_plane->game = current;
+        near_plane->saved = true;
+    }
+    return RECOMP_FREE_CAMERA_NEAR_PLANE;
+}
+
+bool recomp_free_camera_near_plane_release(RecompFreeCameraNearPlane *near_plane, float *game)
+{
+    if (!near_plane->saved) return false;
+    *game = near_plane->game;
+    near_plane->saved = false;
+    return true;
+}

@@ -17,6 +17,8 @@ enum {
     SCENE = DOA3(0x008612adu, 0x009b7b8du, 0x00972bedu),            /* 0 main menu, 2 battle type, 3 select */
     SCENE_STATES = DOA3(0x008611dcu, 0x009b7abcu, 0x00972b1cu),     /* per scene, stride 0x14: 1 settled */
     MENU_CURSOR = DOA3(0x008612bcu, 0x009b7b9cu, 0x00972bfcu),
+    /* 1 from the title's attract launch (USA 0x00050060) until a teardown clears it. */
+    ATTRACT_DEMO = DOA3(0x0048e648u, 0x005a696cu, 0x005a73acu),
     MENU_VERSUS = 5,
 };
 
@@ -35,6 +37,11 @@ bool recomp_game_fight_shown(void)
 {
     const uint8_t state = byte_at(GAME_STATE);
     return state == 1u || state == 3u;
+}
+
+bool recomp_game_attract_demo(void)
+{
+    return byte_at(ATTRACT_DEMO) != 0u;
 }
 
 bool recomp_game_walk_to_versus(uint32_t frame, bool select, RecompInputGamepad *pad)
