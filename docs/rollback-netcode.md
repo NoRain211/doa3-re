@@ -280,6 +280,98 @@ The snapshot, pad, hidden-draw and timing changes above are ported from
 DOA2U (`ae35d38`, `1dae1ee` and `e5fe8f0`) and have not been measured in
 DOA3; the timings on this page predate them.
 
+## Hidden draw skips
+
+DOA2U (`#482`, `#426`) skips audited pure-draw game functions on frames run
+again, which saves the game code that only builds draws the frame adapter
+then drops. DOA3 has the same mechanism (`recomp-runtime/hidden_draw_skip.c`)
+but binds no function yet: the audit below found none that is safe.
+
+A bound function is wrapped in its build's `program_forwards*.c`:
+
+```c
+extern void sub_00012345_gen(void);
+RECOMP_HIDDEN_DRAW_SKIP(00012345, 4u) /* RET 4 */
+```
+
+The lifter then emits the body as `sub_00012345_gen` and sends every call
+to the wrapper. On a frame run again
+(`recomp_netplay_hidden_frame()`: a session is active and the frame is
+behind the frontier), the wrapper pops the return address and the
+function's `RET N` bytes and returns; on every other frame it runs the body.
+`RECOMP_NETPLAY_SKIP_HIDDEN_DRAWS=0` turns it off. `program_forwards_jp.c`
+also builds DOA3++, so a Japan wrapper must hold for DOA3++ as well.
+
+### Why DOA3 needs a stricter rule than DOA2U
+
+DOA2U compares and keeps only its fight ranges (`kept[]`), so a skipped
+draw may write render state outside them. DOA3 has no such ranges: the
+desync check hashes all of guest RAM except kernel data and the fiber,
+thread and kernel stacks, and both peers compare that hash for the same
+confirmed frame. One peer can run that frame again hidden while the other
+ran it visibly. Any guest write that a skip leaves out then shows as a
+desync, even one the next visible frame would overwrite. A function can
+therefore be bound only when its whole call tree:
+
+- writes no guest memory except its own stack frame below the return
+  address (this also excludes any RNG, whose state is guest RAM);
+- calls only functions that meet the same rule, or the three draw entries
+  `D3DDevice_DrawVertices`, `DrawVerticesUP` and `DrawIndexedVertices`.
+  Their adapters already drop every draw on a hidden frame and save none of
+  its state (`submit_doa3_draw`);
+- has no indirect call or jump, string store, `fldcw` or I/O instruction;
+- saves and restores EBX, ESI, EDI and EBP, and returns with one `RET N`;
+- has that `RET N` in USA 3.0, Japan 3.1, DOA3++ and Europe 3.2.
+
+Every other D3D setter writes guest RAM or host model state that later
+frames read. The generated setters (`SetTransform`, `SetStreamSource`,
+resource code) write the device object and push buffer in guest RAM. Most
+replaced render-state setters write a guest shadow
+(`d3d_render_state_adapter.c`), and `SetRenderState_Simple` changes the
+host render-state model.
+
+### Audit
+
+A Capstone pass over each XBE checked every direct call target. It followed
+every direct jump and recursed into every direct call. It tracked ESP and
+EBP to place each store, and rejected a function at the first rule it
+broke. A function with no draw call in its tree is not a candidate. The
+pass checked itself on the functions it accepts: they are leaf and math
+helpers that only read memory and write their own frame.
+
+| Build | Draw entries (UP, plain, indexed) | Direct calls to them | Functions checked | Pass the rule | Pass and reach a draw |
+|---|---|---|---|---|---|
+| USA 3.0 | `0x1B3760`, `0x1B38A0`, `0x1B3940` | 40 | 6,190 | 472 | 0 |
+| Japan 3.1 | `0x1DF490`, `0x1DF5F0`, `0x1DF690` | 40 | 6,047 | 418 | 0 |
+| DOA3++ 1.46a | as Japan | 40 | 6,025 | 418 | 0 |
+| Europe 3.2 | `0x1DFDD0`, `0x1DFF30`, `0x1DFFD0` | 40 | 6,070 | 415 | 0 |
+
+No function that reaches a draw passes in any build, so nothing is bound.
+The USA functions that call a draw entry directly fail for these reasons:
+
+- They call state setters before they draw: `SetVertexShader`, `SetTexture`,
+  `SetRenderState_Simple` and `SetTransform` (for example `0x6D9A0`,
+  `0x6DC80`, `0x6DD10`, `0x144520`, `0x156E30`, `0x158DE0`).
+- They write globals directly: the D3D global at `0x1C046C`, set right
+  after `SetRenderState_Simple`, and in the `0x156930`-`0x159440` family
+  the counter at `0x99A1F0` (set or incremented on every call) and the
+  words at `0x484BE8`-`0x484BF0`.
+- They fill vertex data through object pointers or indexed stores in guest
+  RAM (`0x11E250`, `0x120ED0`, `0x122890`, `0x139010`, `0x139690`,
+  `0x139960`).
+- They dispatch through a jump table, which a static pass cannot follow
+  (`0x69CA0`).
+
+The Japan, DOA3++ and Europe functions fail in the same ways. A function
+could still be bound by hand-proving that each skipped write is restored
+before the next hash and before any read. That is a per-frame property,
+not a static one, so it is left to a hand-written replacement of the draw
+pass, not to a skip.
+
+The audit script and its output stay private, since they read the XBEs.
+To repeat it, run the same pass against all four `default.xbe` files and
+check that the counts match the table.
+
 ## Limits
 
 - Only the Japan 3.1 build has played sessions from the netplay menu; the USA

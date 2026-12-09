@@ -22,6 +22,7 @@
 #include "xbox_memory_layout.h"
 extern "C" {
 #include "dsound_api_adapter.h"
+#include "hidden_draw_skip.h"
 #include "kernel_abi.h"
 #include "stop_report.h"
 }
@@ -1079,8 +1080,14 @@ bool recomp_netplay_session_enabled()
     return rollback.mode != RollbackMode::Off;
 }
 
+bool recomp_netplay_hidden_frame(void)
+{
+    return rollback.active && rollback.hidden;
+}
+
 void recomp_netplay_session_install(bool synctest)
 {
+    recomp_hidden_draw_skip_set_source(recomp_netplay_hidden_frame);
     recomp_d3d_overlay_hooks[RECOMP_D3D_OVERLAY_NETPLAY] = nullptr;
     const bool enabled = recomp_netplay_session_enabled();
     if (enabled) {
