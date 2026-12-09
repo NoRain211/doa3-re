@@ -33,9 +33,16 @@ bool recomp_doa3_skip_done_file_wait(uint32_t entry_esp);
 /* Consulted on each SwitchToFiber between two known fibers (DOA3's done-file
    wait returns before it), with the running fiber and the target.
    Returning true declines the switch: the call returns at once, as if the
-   target had run and switched straight back. */
+   target had run and switched straight back. Each slot has its own owner;
+   they run in slot order, and a declined switch skips the later ones. A hook
+   may run guest code on the outgoing fiber before it returns. */
 typedef bool (*RecompFiberSwitchHook)(uint32_t outgoing_handle, uint32_t target_handle);
-void recomp_fiber_set_switch_hook(RecompFiberSwitchHook hook);
+typedef enum RecompFiberSwitchSlot {
+    RECOMP_FIBER_SWITCH_SCENE_FREEZE,
+    RECOMP_FIBER_SWITCH_KO_REPLAY,
+    RECOMP_FIBER_SWITCH_HOOKS
+} RecompFiberSwitchSlot;
+void recomp_fiber_set_switch_hook(RecompFiberSwitchSlot slot, RecompFiberSwitchHook hook);
 /* Guest fiber contexts and the current fiber. Native fiber handles stay
    with the host; restore finds the parked host fiber by guest handle. */
 extern const RecompSyncTestModule recomp_fiber_adapter_module;

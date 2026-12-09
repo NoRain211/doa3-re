@@ -711,6 +711,7 @@ if(RECOMP_PROGRAM_DIR)
         quit_icon.c
         scene_freeze.c
         scene_freeze_adapter.c
+        ko_replay.c
         quit_prompt.c
         screenshot.c
         overlay_text.c
@@ -1193,6 +1194,11 @@ add_test(NAME recomp-runtime-unpaced COMMAND "${CMAKE_COMMAND}" -E env
 
 add_executable(recomp_doa3_collision_test doa3_collision_test.c doa3_collision_adapter.c)
 add_test(NAME recomp-runtime-doa3-collision COMMAND recomp_doa3_collision_test)
+add_executable(recomp_ko_replay_test ko_replay.c ko_replay_test.c)
+if(NOT MSVC)
+    target_link_libraries(recomp_ko_replay_test PRIVATE m)
+endif()
+add_test(NAME recomp-runtime-ko-replay COMMAND recomp_ko_replay_test)
 
 add_executable(recomp_doa3_pp_test doa3_pp_test.c doa3_pp.c)
 add_test(NAME recomp-runtime-doa3-pp COMMAND recomp_doa3_pp_test)

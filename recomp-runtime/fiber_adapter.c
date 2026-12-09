@@ -575,11 +575,19 @@ bool recomp_doa3_skip_done_file_wait(uint32_t entry_esp)
         (recomp_runtime.registers.ebx & 0xffu) == 0u;
 }
 
-static RecompFiberSwitchHook switch_hook;
+static RecompFiberSwitchHook switch_hooks[RECOMP_FIBER_SWITCH_HOOKS];
 
-void recomp_fiber_set_switch_hook(RecompFiberSwitchHook hook)
+void recomp_fiber_set_switch_hook(RecompFiberSwitchSlot slot, RecompFiberSwitchHook hook)
 {
-    switch_hook = hook;
+    if (slot < RECOMP_FIBER_SWITCH_HOOKS) switch_hooks[slot] = hook;
+}
+
+static bool switch_declined(uint32_t outgoing_handle, uint32_t target_handle)
+{
+    for (unsigned i = 0u; i < RECOMP_FIBER_SWITCH_HOOKS; ++i) {
+        if (switch_hooks[i] != NULL && switch_hooks[i](outgoing_handle, target_handle)) return true;
+    }
+    return false;
 }
 
 static void switch_to_fiber_adapter(void)
@@ -601,7 +609,7 @@ static void switch_to_fiber_adapter(void)
         target_host == NULL) {
         fail_fiber("unknown-switch", target_handle);
     }
-    if (switch_hook != NULL && switch_hook(outgoing->guest_handle, target_handle)) {
+    if (switch_declined(outgoing->guest_handle, target_handle)) {
         finish(entry_esp, 1u, result);
         return;
     }

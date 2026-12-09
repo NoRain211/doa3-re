@@ -10,6 +10,7 @@ extern "C" {
 #include "d3d_frame_adapter.h"
 #include "fiber_adapter.h"
 #include "free_camera_adapter.h"
+#include "ko_replay.h"
 #include "input_host_win32.h"
 #include "perf_overlay.h"
 #include "save_transaction.h"
@@ -251,6 +252,12 @@ void bootGuest()
        and never online; off, input samples and task switches go unhooked. */
     recomp_free_camera_install(recomp_netplay_session_enabled() || recomp_synctest_enabled());
     recomp_menu_quit_install();
+    /* The KO replay changes the guest's flow, so sessions, their replays,
+       input logs and SyncTest keep the game's own. */
+    recomp_fiber_set_switch_hook(RECOMP_FIBER_SWITCH_KO_REPLAY,
+        recomp_ko_replay_install(recomp_netplay_session_enabled() || recomp_synctest_enabled() ||
+            bootConfig.deterministic)
+            ? recomp_ko_replay_switch : nullptr);
 
     if (!recomp_dispatch(xbe.selectedEntryPoint)) {
         std::cerr << "recomp runner: entry point is not registered\n";
