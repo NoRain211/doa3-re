@@ -47,4 +47,11 @@ void costume_page_rows(unsigned rows, unsigned selected, unsigned *first, unsign
    page is shorter. A menu of one page keeps its row. */
 unsigned costume_page_flip(unsigned rows, unsigned selected, int step);
 
+/* Whether the select menu keeps a player off a costume row, for mirror
+   matches. A row of one costume closes once an opponent stands on or holds
+   it, as in the game. A row of several variants (colour swaps) stays open
+   until opponents hold all of them: the player picks a free one by button,
+   and the confirm refuses a variant an opponent holds. */
+bool costume_row_locked(unsigned variants, bool opponent_on_row, unsigned variants_held);
+
 #endif

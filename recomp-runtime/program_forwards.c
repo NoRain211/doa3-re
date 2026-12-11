@@ -163,6 +163,7 @@ void sub_000C8140(void) { recomp_program_manual_call(0x000c8140u); }
 void sub_0007E9C0(void) { recomp_program_manual_call(0x0007e9c0u); }
 void sub_000CA540(void) { recomp_program_manual_call(0x000ca540u); }
 void sub_000C7830(void) { recomp_program_manual_call(0x000c7830u); }
+void sub_000C6290(void) { recomp_program_manual_call(0x000c6290u); }
 
 /* Game code wrapped, not replaced: the lifter emits the body as sub_X_gen
    (it reads the extern below) and sends every call to sub_X here.

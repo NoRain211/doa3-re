@@ -118,3 +118,26 @@ addresses (the Japan build maps its own to them in `program_forwards_jp.c`):
 
 The cursor row stays an absolute signed byte, so the game's row-to-ID and
 confirm code is unchanged.
+
+## Mirror matches
+
+The game keeps two players of opposing teams off one costume row. The row
+cycle calls a lock (USA `0xc6290`, Japan `0xccc70`; row on the stack or in
+`AL`, player in `EDI`; 1 means locked) that is closed while an opponent of
+the same character stands on the row, then while an opponent's confirmed pick
+holds it. Confirmed picks sit in per-team tables of 5, indexed
+`team × 5 + slot`: row `0x86131c` / `0x9b7c00`, select `0x4705c4` /
+`0x588838`, costume ID `0x48a3c8` / `0x5a26f8`. The random CPU pick
+(`0xc6100`) also calls the pick check (`0xc4f20` / `0xccd40`), which stays.
+
+A disc row is a group of 1 to 3 variants (colour swaps; `0x3680f0` /
+`0x29c790` holds the sizes). The variant comes from the button that confirms
+(`0xc5350` / `0xcd110`: row, select, pad), and `0xc81b0` / `0xcd870` turns row
+and variant into the costume ID that confirm stores.
+
+The port replaces the lock (`costume_row_lock`). A row with 2 or more variants
+stays open until opponents hold all of them. A row with one costume (every
+save costume) closes as before. The input handler computes the costume ID the
+pressed button would pick and ignores the press while an opponent holds it,
+so two players cannot end on one costume. The rule is
+`costume_row_locked` in `costume_pages.c`.
