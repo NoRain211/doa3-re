@@ -118,8 +118,7 @@ static bool testFullscreenKeys(bool start_fullscreen = false)
 }
 
 static bool testTicks()
-{
-    RecompD3dPresenter *presenter = nullptr;
+{    RecompD3dPresenter *presenter = nullptr;
     bool passed = expect("null config", recomp_d3d_presenter_create(nullptr, &presenter),
         RECOMP_D3D_PRESENTER_INVALID_ARGUMENT);
     if (!expect("create ticks", recomp_d3d_presenter_create(&config, &presenter))) return false;
@@ -220,11 +219,84 @@ static bool testClose(bool idle)
     return passed;
 }
 
+// A windowed Display Mode keeps a scaled picture in a window of its own size;
+// F11 then goes to the borderless kind and back, without changing the setting.
+static bool testDisplayModeWindowed()
+{
+    _putenv_s("RECOMP_D3D_SCALE", "2");
+    _putenv_s("RECOMP_D3D_DISPLAY_MODE", "windowed");
+    RecompD3dPresenter *presenter = nullptr;
+    bool passed = expect("create display-mode window", recomp_d3d_presenter_create(&config, &presenter));
+    uint32_t swap = 1;
+    passed &= expect("display-mode window tick", tick(presenter, swap++));
+    const HWND window = presenterWindow();
+    if (window == nullptr) passed = false;
+    if (passed) {
+        const auto fullscreen = [&] {
+            RECT rect{}, screen{};
+            GetWindowRect(window, &rect);
+            MONITORINFO monitor{sizeof monitor};
+            GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor);
+            screen = monitor.rcMonitor;
+            return (GetWindowLongW(window, GWL_STYLE) & WS_CAPTION) == 0 && EqualRect(&rect, &screen);
+        };
+        const auto wait_for = [&](bool expected) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (fullscreen() != expected && std::chrono::steady_clock::now() < until)
+                passed &= expect("tick", tick(presenter, swap++));
+            return fullscreen() == expected;
+        };
+        passed &= !fullscreen();
+        PostMessageW(window, WM_KEYDOWN, VK_F11, 0);
+        passed &= wait_for(true);
+        PostMessageW(window, WM_KEYDOWN, VK_F11, 0);
+        passed &= wait_for(false);
+    }
+    passed &= destroy(presenter);
+    _putenv_s("RECOMP_D3D_SCALE", "");
+    _putenv_s("RECOMP_D3D_DISPLAY_MODE", "");
+    if (passed) std::puts("PASS Display Mode windowed, F11 to borderless and back");
+    return passed;
+}
+
+// A request made before the window exists is the mode it is made in; one made
+// while the game runs is applied after the next present.
+static bool testDisplayModeRequest()
+{
+    recomp_d3d_presenter_set_display_mode(1);
+    RecompD3dPresenter *presenter = nullptr;
+    bool passed = expect("create display-mode request", recomp_d3d_presenter_create(&config, &presenter));
+    uint32_t swap = 1;
+    passed &= expect("display-mode request tick", tick(presenter, swap++));
+    const HWND window = presenterWindow();
+    if (window == nullptr) passed = false;
+    const auto fullscreen = [&] {
+        RECT rect{}, screen{};
+        GetWindowRect(window, &rect);
+        MONITORINFO monitor{sizeof monitor};
+        GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor);
+        screen = monitor.rcMonitor;
+        return (GetWindowLongW(window, GWL_STYLE) & WS_CAPTION) == 0 && EqualRect(&rect, &screen);
+    };
+    if (passed) {
+        passed &= fullscreen();
+        recomp_d3d_presenter_set_display_mode(0);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (fullscreen() && std::chrono::steady_clock::now() < until)
+            passed &= expect("tick", tick(presenter, swap++));
+        passed &= !fullscreen();
+    }
+    passed &= destroy(presenter);
+    if (passed) std::puts("PASS Display Mode request before and during a run");
+    return passed;
+}
+
 int main()
 {
     recomp_d3d_presenter_set_immediate_present(false);
     if (!testTicks() || !testCapturedDraw() || !testClose(false) || !testClose(true) ||
-        !testFullscreenKeys() || !testFullscreenKeys(true)) return 1;
+        !testDisplayModeWindowed() || !testFullscreenKeys() || !testFullscreenKeys(true) ||
+        !testDisplayModeRequest()) return 1;
     std::puts("PASS presenter render thread");
     return 0;
 }

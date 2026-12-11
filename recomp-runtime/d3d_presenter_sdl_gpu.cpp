@@ -500,6 +500,8 @@ struct RecompD3dPresenter {
     uint64_t target_bytes = 0u;
 
     bool close_requested = false;
+    // The display mode shown, F11's fullscreen kind, and the request applied.
+    unsigned display_mode = 0u, preferred_fullscreen = 1u, display_mode_applied = 0u;
     uint32_t present_count = 0u;
     uint32_t draw_count = 0u;
 
@@ -567,6 +569,60 @@ namespace {
 RecompD3dPresenter *active_presenter = nullptr;
 bool immediate_present_setting = false;
 
+/* The display mode requests: their count << 2 | the mode, 0 before the first.
+   They may arrive from any thread. */
+std::atomic<unsigned> mode_request{0u};
+
+/* 0 a window, 1 borderless over its display, 2 exclusive at the display's own
+   mode. Exclusive falls back to borderless when SDL refuses it. A hidden
+   (headless) window stays as made. */
+void setWindowMode(RecompD3dPresenter *presenter, unsigned mode)
+{
+    SDL_Window *window = presenter->window;
+    if (window == nullptr || (SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN) != 0) return;
+    if (mode == 2u) {
+        const SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+        const SDL_DisplayMode *desktop = SDL_GetDesktopDisplayMode(display);
+        SDL_DisplayMode own{};
+        if (desktop == nullptr || !SDL_GetClosestFullscreenDisplayMode(display, desktop->w, desktop->h,
+                desktop->refresh_rate, true, &own) ||
+            !SDL_SetWindowFullscreenMode(window, &own) || !SDL_SetWindowFullscreen(window, true)) {
+            std::fprintf(stderr, "recomp d3d presenter: exclusive fullscreen unavailable; borderless: %s\n",
+                SDL_GetError());
+            mode = 1u;
+        }
+    }
+    if (mode != 2u) {
+        SDL_SetWindowFullscreenMode(window, nullptr);
+        if (!SDL_SetWindowFullscreen(window, mode != 0u))
+            std::fprintf(stderr, "recomp d3d presenter: fullscreen %u: %s\n", mode, SDL_GetError());
+    }
+    presenter->display_mode = mode;
+    if (mode != 0u) presenter->preferred_fullscreen = mode;
+}
+
+/* Applies a request between frames, as applyQuality does. */
+void applyDisplayMode(RecompD3dPresenter *presenter)
+{
+    const unsigned request = mode_request;
+    if (request == presenter->display_mode_applied) return;
+    presenter->display_mode_applied = request;
+    setWindowMode(presenter, request & 3u);
+}
+
+// RECOMP_D3D_DISPLAY_MODE: "windowed", "borderless" or "fullscreen", the
+// launcher's Display Mode row; -1 keeps the startup rule below.
+int readDisplayModeSetting()
+{
+    const char *setting = std::getenv("RECOMP_D3D_DISPLAY_MODE");
+    if (setting == nullptr) return -1;
+    if (std::strcmp(setting, "windowed") == 0) return 0;
+    if (std::strcmp(setting, "fullscreen") == 0) return 2;
+    if (std::strcmp(setting, "borderless") != 0)
+        std::fprintf(stderr, "recomp d3d presenter: unknown display mode \"%s\"; borderless\n", setting);
+    return 1;
+}
+
 // The guest paces itself to 60 Hz. On Linux (gamescope on Steam Deck),
 // MAILBOX presents without a second wait for the swapchain.
 bool preferMailbox(bool immediate)
@@ -604,8 +660,9 @@ void pumpEvents(RecompD3dPresenter *presenter)
         // F11 and Alt+Enter switch fullscreen and never reach the game.
         if (event.type == SDL_EVENT_KEY_DOWN && (event.key.key == SDLK_F11 ||
                 ((event.key.mod & SDL_KMOD_ALT) != 0 && (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER)))) {
+            // Not saved: the setting keeps its mode for the next launch.
             if (!event.key.repeat)
-                SDL_SetWindowFullscreen(presenter->window, (SDL_GetWindowFlags(presenter->window) & SDL_WINDOW_FULLSCREEN) == 0);
+                setWindowMode(presenter, presenter->display_mode != 0u ? 0u : presenter->preferred_fullscreen);
             continue;
         }
         if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
@@ -3177,10 +3234,16 @@ RecompD3dPresenterError recomp_d3d_presenter_create(
     // As with Direct3D 11, a scaled window covers the primary screen.
     fullscreen = fullscreen || scale != 1.0f;
 #endif
+    /* The launcher's Display Mode row, else Steam or a scaled picture keeps its
+       rule; exclusive needs the window, so it is entered after creation. */
+    const unsigned request = mode_request;
+    const int setting = request != 0u ? -1 : readDisplayModeSetting();
+    const unsigned display_mode = request != 0u ? request & 3u
+        : setting >= 0 ? static_cast<unsigned>(setting) : fullscreen ? 1u : 0u;
     SDL_WindowFlags win_flags = SDL_WINDOW_RESIZABLE;
     if (headless) {
         win_flags |= SDL_WINDOW_HIDDEN;
-    } else if (fullscreen) {
+    } else if (display_mode != 0u) {
         win_flags |= SDL_WINDOW_FULLSCREEN;
     }
 
@@ -3361,6 +3424,10 @@ RecompD3dPresenterError recomp_d3d_presenter_create(
     const char *performance = std::getenv("RECOMP_PERF_COUNTER");
     p->performance_counter = performance != nullptr && std::strcmp(performance, "1") == 0;
     p->window = window;
+    p->display_mode = display_mode;
+    p->display_mode_applied = request;
+    if (display_mode != 0u) p->preferred_fullscreen = display_mode;
+    if (display_mode == 2u) setWindowMode(p, 2u);
     p->device = device;
     p->backbuffer_color = backbuffer_color;
     p->backbuffer_depth = backbuffer_depth;
@@ -3634,7 +3701,7 @@ RecompD3dPresenterError recomp_d3d_presenter_submit(
         presenter->water_depth_live = false;
 
         if (presenter->performance_counter) reportPerformance(presenter);
-
+        applyDisplayMode(presenter);
         return RECOMP_D3D_PRESENTER_OK;
     }
 
@@ -4238,6 +4305,16 @@ void recomp_d3d_presenter_set_immediate_present(bool enabled)
         SDL_SetGPUSwapchainParameters(
             active_presenter->device, active_presenter->window,
             SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
+    }
+}
+
+/* Any thread: one request's count and mode change together. Out of range is
+   borderless. */
+void recomp_d3d_presenter_set_display_mode(unsigned mode)
+{
+    const unsigned chosen = mode > 2u ? 1u : mode;
+    unsigned old = mode_request.load();
+    while (!mode_request.compare_exchange_weak(old, ((old & ~3u) + 4u) | chosen)) {
     }
 }
 

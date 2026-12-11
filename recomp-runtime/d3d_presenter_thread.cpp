@@ -379,6 +379,11 @@ void recomp_d3d_presenter_set_immediate_present(bool enabled)
     d3d11_backend_set_immediate_present(enabled);
 }
 
+void recomp_d3d_presenter_set_display_mode(unsigned mode)
+{
+    d3d11_backend_set_display_mode(mode);
+}
+
 void recomp_d3d_presenter_report_draw_textures()
 {
     if (active_thread == nullptr || GetCurrentThreadId() != active_thread->owner_thread) return;
