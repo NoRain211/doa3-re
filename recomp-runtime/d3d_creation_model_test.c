@@ -3,6 +3,7 @@
 #include "d3d_frame_adapter.h"
 #include "d3d_presenter_memory_test.h"
 #include "d3d_render_state_adapter.h"
+#include "doa3_build.h"
 #include "kernel_abi.h"
 #include "program_manual.h"
 #include "runtime.h"
@@ -22,6 +23,11 @@ enum {
     TEST_PRESENTATION = TEST_CALL_BASE + 0x100u,
     TEST_OUTPUT = TEST_CALL_BASE + 0x200u,
     TEST_ENTRY_ESP = TEST_CALL_BASE + 0x300u,
+    /* The guest vertex program block CreateDevice copies for the presenter, at
+       the adapter's D3D_BOOT_PROGRAM address. */
+    TEST_BOOT_PROGRAM = DOA3(0x0036aba0u, 0x00299f40u, 0x0029a950u),
+    TEST_BOOT_PROGRAM_COUNT = 25u,
+    TEST_BOOT_PROGRAM_SIZE = 4u + 25u * 16u,
 };
 
 void recomp_test_heap_reset(uint32_t cursor, int fail_after);
@@ -32,6 +38,23 @@ void sub_0018322D(void)
 
 void recomp_program_thread_start(void)
 {
+}
+
+/* The block the device adapter copies: a header word (count << 16 | 0x2078),
+   then count synthetic instructions, the last with the end bit. Never real
+   tokens. */
+static void write_boot_program(uint8_t *memory, uint32_t count)
+{
+    uint32_t *words = (uint32_t *)(void *)memory;
+
+    words[0] = (count << 16u) | 0x2078u;
+    for (uint32_t i = 0u; i < count; ++i) {
+        words[1u + i * 4u] = 0u;
+        words[1u + i * 4u + 1u] = 0x00010000u + i;
+        words[1u + i * 4u + 2u] = 0x00020000u + i;
+        words[1u + i * 4u + 3u] =
+            0xfff00000u | (i * 4u) | (i + 1u == count ? 1u : 0u);
+    }
 }
 
 static int expect_u32(const char *field, uint32_t actual, uint32_t expected)
@@ -141,6 +164,7 @@ int recomp_d3d_creation_model_test(void)
     static uint8_t static_memory[TEST_STATIC_SIZE];
     static uint8_t call_memory[TEST_CALL_SIZE];
     static uint8_t heap_memory[TEST_HEAP_SIZE];
+    static uint8_t boot_program_memory[TEST_BOOT_PROGRAM_SIZE];
     const RecompMemoryRegion regions[] = {
         {
             .address = TEST_STATIC_BASE,
@@ -156,6 +180,11 @@ int recomp_d3d_creation_model_test(void)
             .address = TEST_HEAP_BASE,
             .size = sizeof heap_memory,
             .data = heap_memory,
+        },
+        {
+            .address = TEST_BOOT_PROGRAM,
+            .size = sizeof boot_program_memory,
+            .data = boot_program_memory,
         },
     };
     RecompD3dPresentationParameters presentation = observed_presentation();
@@ -347,7 +376,8 @@ int recomp_d3d_creation_model_test(void)
     presentation.flags = 0x10u;
     memset(static_memory, 0xa5, sizeof static_memory);
     memset(heap_memory, 0xa5, sizeof heap_memory);
-    recomp_runtime_init(regions, 3u, NULL, 0u, NULL, 0u);
+    write_boot_program(boot_program_memory, TEST_BOOT_PROGRAM_COUNT);
+    recomp_runtime_init(regions, 4u, NULL, 0u, NULL, 0u);
     recomp_test_heap_reset(TEST_HEAP_BASE, -1);
     prepare_call(call_memory, presentation, 0x40u);
 
@@ -687,6 +717,24 @@ int recomp_d3d_creation_model_test(void)
             "frame presenter depth format",
             frame_snapshot.config.depth_format,
             RECOMP_D3D_PRESENTER_DEPTH_FORMAT_D24S8);
+        /* The device adapter copies the guest programs for the boot
+           precompile, and its copies point out of the frame snapshot. */
+        passed &= expect_u32(
+            "frame presenter boot programs",
+            frame_snapshot.config.program_count, 1u);
+        if (frame_snapshot.config.program_count == 1u) {
+            passed &= expect_u32(
+                "boot program FVF", frame_snapshot.config.programs[0].fvf,
+                0x112u);
+            passed &= expect_u32(
+                "boot program count", frame_snapshot.config.programs[0].count,
+                TEST_BOOT_PROGRAM_COUNT);
+            passed &= expect_u32(
+                "boot program tokens",
+                memcmp(frame_snapshot.config.programs[0].tokens,
+                    boot_program_memory + 4u,
+                    TEST_BOOT_PROGRAM_COUNT * 16u) == 0, 1u);
+        }
     }
     passed &= expect_u32(
         "initial swap counter",
@@ -760,10 +808,15 @@ int recomp_d3d_creation_model_test(void)
                 .size = sizeof descriptor_memory,
                 .data = descriptor_memory,
             },
+            {
+                .address = TEST_BOOT_PROGRAM,
+                .size = sizeof boot_program_memory,
+                .data = boot_program_memory,
+            },
         };
 
         /* Register the descriptor region before running the adapter. */
-        recomp_runtime_init(descriptor_regions, 4u, NULL, 0u, NULL, 0u);
+        recomp_runtime_init(descriptor_regions, 5u, NULL, 0u, NULL, 0u);
         recomp_test_heap_reset(TEST_HEAP_BASE, -1);
         recomp_d3d_creation_adapter_reset();
         prepare_call(call_memory, presentation, 0x40u);

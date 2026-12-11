@@ -439,7 +439,9 @@ struct PipelineKeyHash {
 } // namespace
 
 struct RecompD3dPresenter {
-    RecompD3dPresenterConfig config{};
+    RecompD3dPresenterConfig config{};  // its programs point at the copies below
+    RecompD3dBootProgram programs[RECOMP_D3D_BOOT_PROGRAMS] = {};
+    uint32_t program_count = 0u;
     std::thread::id owner_thread;
     SDL_Window *window = nullptr;
     SDL_GPUDevice *device = nullptr;
@@ -2357,6 +2359,14 @@ void precompileBootShaders(RecompD3dPresenter *p)
         if (!recomp_d3d_fvf_layout(fvf, &layout)) continue;
         getOrCreateShaderPair(p, layout, fvf, 0u, nullptr);
     }
+    // The guest vertex programs, exactly as their first draw builds them.
+    for (uint32_t i = 0u; i < p->config.program_count; ++i) {
+        if (p->precompile_stop.load()) return;
+        const RecompD3dBootProgram &program = p->config.programs[i];
+        RecompD3dVertexLayout layout{};
+        if (!recomp_d3d_fvf_layout(program.fvf, &layout)) continue;
+        getOrCreateShaderPair(p, layout, program.fvf, program.count, program.tokens);
+    }
 }
 
 /* The D3D11 presenter's gamma pass: each channel indexes its own ramp. */
@@ -3059,6 +3069,15 @@ RecompD3dPresenterError submitShape(RecompD3dPresenter *p, const RecompD3dPresen
 }
 } // namespace
 
+/* Tests: wait for the boot precompile and report its draw shaders. Destroy
+   then has nothing to join. */
+unsigned d3d_backend_draw_shader_count(RecompD3dPresenter *p)
+{
+    if (p->precompile_thread.joinable()) p->precompile_thread.join();
+    std::lock_guard<std::mutex> lock(p->shader_mutex);
+    return static_cast<unsigned>(p->shader_cache.size());
+}
+
 // Saves the game's frame as shown (after gamma), without the overlay drawn on
 // the window, and submits the command buffer. The download waits for the GPU,
 // so only a requested screenshot pays for it.
@@ -3352,6 +3371,12 @@ RecompD3dPresenterError recomp_d3d_presenter_create(
     }
 
     p->config = *config;
+    // The caller's programs need not outlive this call; keep at most the limit.
+    p->program_count = config->programs
+        ? (std::min)(config->program_count, static_cast<uint32_t>(RECOMP_D3D_BOOT_PROGRAMS)) : 0u;
+    if (p->program_count != 0u) std::copy_n(config->programs, p->program_count, p->programs);
+    p->config.programs = p->programs;
+    p->config.program_count = p->program_count;
     p->scale = scale;
     p->widescreen = widescreen;
     p->aspect_w = aspect_w;

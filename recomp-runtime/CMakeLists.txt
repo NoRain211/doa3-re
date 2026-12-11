@@ -259,6 +259,7 @@ add_executable(recomp_runtime_test
     device_model_test.c
     d3d_creation_model.c
     d3d_creation_adapter.c
+    d3d_boot_programs.c
     d3d_creation_model_test.c
     d3d_draw_model.c
     d3d_draw_adapter.c
@@ -694,6 +695,7 @@ if(RECOMP_PROGRAM_DIR)
         save_adapter.c
         d3d_creation_model.c
         d3d_creation_adapter.c
+        d3d_boot_programs.c
         d3d_draw_model.c
         d3d_draw_adapter.c
         costume_inject.c
@@ -1020,6 +1022,8 @@ if(NOT MSVC)
     target_link_libraries(recomp_suit_joints_test PRIVATE m)
 endif()
 
+add_executable(recomp_d3d_boot_programs_test d3d_boot_programs.c d3d_boot_programs_test.c)
+
 include(CTest)
 if(TARGET recomp_perf_overlay_test)
     add_test(NAME recomp-runtime-perf-overlay COMMAND recomp_perf_overlay_test)
@@ -1027,6 +1031,7 @@ endif()
 add_test(NAME recomp-runtime-custom-music COMMAND recomp_runtime_test --custom-music)
 set_tests_properties(recomp-runtime-custom-music PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME recomp-runtime-movie-color COMMAND recomp_movie_color_test)
+add_test(NAME recomp-runtime-d3d-boot-programs COMMAND recomp_d3d_boot_programs_test)
 add_test(NAME recomp-runtime-suit-recipe COMMAND recomp_suit_recipe_test)
 add_test(NAME recomp-runtime-suit-joints COMMAND recomp_suit_joints_test)
 add_test(NAME recomp-runtime-suit-skirt COMMAND recomp_suit_skirt_test)
