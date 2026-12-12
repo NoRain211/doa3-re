@@ -15,8 +15,14 @@ typedef struct RecompFreeCamera {
     /* Radians. Heading grows turning left, toward +X; pitch is positive
        looking up. */
     float heading, pitch;
-    /* Vertical field of view in radians. */
+    /* Vertical field of view in radians, from RECOMP_FREE_CAMERA_FOV_MIN to
+       RECOMP_FREE_CAMERA_FOV_MAX. */
     float fov;
+    /* Radians in [-pi, pi], zero level. Positive is a right-handed turn
+       about the forward axis, which tips the camera's up toward -X, its
+       right; the game's build applies it. Moving and looking stay level
+       whatever the roll. */
+    float roll;
     /* World units per second at full stick, scaled from the distance between
        the game's eye and target when the camera starts. */
     float speed;
@@ -35,12 +41,16 @@ typedef struct RecompFreeCameraControls {
     float turn[2];
     /* Positive narrows the field of view. */
     float zoom;
+    /* Positive rolls the camera toward a positive roll. */
+    float roll;
     bool fast, slow;
 } RecompFreeCameraControls;
 
 enum {
     RECOMP_FREE_CAMERA_FAST_SCALE = 4,
 };
+#define RECOMP_FREE_CAMERA_FOV_MIN 0.05f
+#define RECOMP_FREE_CAMERA_FOV_MAX 2.6f
 
 /* Starts the camera where the game's camera is. False leaves it untouched
    when eye and target coincide or are not finite. */
@@ -57,6 +67,20 @@ bool recomp_free_camera_frame(RecompFreeCamera *camera, const float point[3],
     float distance, float fov);
 /* The point the camera looks at, focus units ahead of the position. */
 void recomp_free_camera_target(const RecompFreeCamera *camera, float target[3]);
+
+/* The game's near clip plane, kept while the free camera tightens it to
+   RECOMP_FREE_CAMERA_NEAR_PLANE so close-ups do not cut into the fighters. */
+typedef struct RecompFreeCameraNearPlane {
+    bool saved;
+    float game;
+} RecompFreeCameraNearPlane;
+#define RECOMP_FREE_CAMERA_NEAR_PLANE 0.03f
+
+/* `current` is the game's plane now: kept the first time, then the plane to
+   write while the camera flies. */
+float recomp_free_camera_near_plane_tighten(RecompFreeCameraNearPlane *near_plane, float current);
+/* The game's plane to write back, once; false when none was kept. */
+bool recomp_free_camera_near_plane_release(RecompFreeCameraNearPlane *near_plane, float *game);
 
 #ifdef __cplusplus
 }

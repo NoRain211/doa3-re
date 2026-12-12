@@ -625,7 +625,7 @@ void recomp_netplay_menu_filter(std::uint32_t port, RecompInputGamepad *pad)
         menu.pressed = 0u;
     } else {
         menu.pressed |= edges;
-        if (port == 0u) { // the keyboard drives port 0 only
+        if (port == recomp_input_host_keyboard_port()) {
             RecompInputGamepad typed{};
             recomp_input_host_typing_buttons(&typed);
             menu.aliased |= edges & keysOf(typed);

@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-/* DOA3 guest state a netplay session reads and steers. */
+/* DOA3 guest state a netplay session or the free camera reads and steers. */
 
 /* A lobby session predicts only while a round is live: the game in its match
    state (1), the pause menu closed and the fight tasks running, the round in
@@ -22,6 +22,8 @@ bool recomp_game_round_live(void);
 /* A fight is on screen: the game in its match state (1), intro to KO, or
    post-match (3), to the winner's pose. Not the results screen (4). */
 bool recomp_game_fight_shown(void);
+/* The title's attract loop is playing a demo fight. */
+bool recomp_game_attract_demo(void);
 /* Sets the frame's press toward Versus: Start until the front end runs (game
    state 0), Right until the main menu (scene 0) has Versus (index 5) under
    its cursor, then with select A, and A for Single, the first entry on the

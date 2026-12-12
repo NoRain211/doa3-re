@@ -706,6 +706,8 @@ if(RECOMP_PROGRAM_DIR)
         suit_chain.c
         body_joints.c
         free_camera.c
+        free_camera_input.c
+        free_camera_photo.c
         free_camera_adapter.c
         menu_quit.c
         quit_icon.c
@@ -753,6 +755,8 @@ if(RECOMP_PROGRAM_DIR)
         input_model.c
         input_adapter.c
         input_host_win32.c
+        input_bindings.c
+        controller_names.c
         input_pulse_source.c
         symbolic_link_model.c
         kernel_ordinals.c
@@ -926,7 +930,7 @@ if(WIN32)
     add_executable(recomp_audio_output_xaudio2_test audio_output_xaudio2_test.cpp)
     add_executable(recomp_audio_capture_xapo_test audio_capture_xapo_test.cpp)
     target_link_libraries(recomp_audio_capture_xapo_test PRIVATE ole32)
-    add_executable(recomp_input_host_test input_host_win32.c input_host_win32_test.c)
+    add_executable(recomp_input_host_test input_host_win32.c input_bindings.c controller_names.c input_host_win32_test.c)
     target_link_libraries(recomp_input_host_test PRIVATE user32)
     recomp_use_sdl3(recomp_input_host_test)
 endif()
@@ -950,7 +954,7 @@ endif()
 if(NOT WIN32)
     add_executable(recomp_audio_output_sdl_test audio_output_sdl.cpp audio_output_sdl_test.cpp)
     recomp_use_sdl3(recomp_audio_output_sdl_test)
-    add_executable(recomp_input_host_test input_host_win32.c input_host_win32_test.c)
+    add_executable(recomp_input_host_test input_host_win32.c input_bindings.c controller_names.c input_host_win32_test.c)
     recomp_use_sdl3(recomp_input_host_test)
     add_executable(recomp_win32_compat_test win32_compat.c win32_compat_test.c)
     add_test(NAME recomp-runtime-win32-compat COMMAND recomp_win32_compat_test)
@@ -984,10 +988,11 @@ if(WIN32 OR SDL3_FOUND)
     add_executable(recomp_perf_overlay_test perf_overlay.c perf_overlay_test.c)
     recomp_use_sdl3(recomp_perf_overlay_test)
 endif()
-add_executable(recomp_free_camera_test free_camera.c free_camera_test.c)
+add_executable(recomp_free_camera_test free_camera.c free_camera_input.c game_state.c free_camera_test.c)
 if(NOT MSVC)
     target_link_libraries(recomp_free_camera_test PRIVATE m)
 endif()
+add_executable(recomp_free_camera_photo_test free_camera_photo.c free_camera_photo_test.c)
 add_executable(recomp_costume_teams_test costume_teams.c costume_teams_test.c)
 add_executable(recomp_quit_prompt_test quit_prompt.c quit_prompt_test.c)
 add_executable(recomp_menu_quit_test menu_quit.c quit_icon.c quit_prompt.c d3d_texture_model.c
@@ -1032,6 +1037,7 @@ add_test(NAME recomp-runtime-suit-joints COMMAND recomp_suit_joints_test)
 add_test(NAME recomp-runtime-suit-skirt COMMAND recomp_suit_skirt_test)
 add_test(NAME recomp-runtime-suit-chain COMMAND recomp_suit_chain_test)
 add_test(NAME recomp-runtime-free-camera COMMAND recomp_free_camera_test)
+add_test(NAME recomp-runtime-free-camera-photo COMMAND recomp_free_camera_photo_test)
 add_test(NAME recomp-runtime-costume-teams COMMAND recomp_costume_teams_test)
 add_test(NAME recomp-runtime-quit-prompt COMMAND recomp_quit_prompt_test)
 add_test(NAME recomp-runtime-menu-quit COMMAND recomp_menu_quit_test)
@@ -1057,6 +1063,9 @@ if(TARGET recomp_input_host_test)
     set_tests_properties(recomp-runtime-input-host-alt-enter PROPERTIES ENVIRONMENT "RECOMP_TEST_FOCUSED=1")
     add_test(NAME recomp-runtime-input-host-keyboard-menu COMMAND recomp_input_host_test keyboard-menu)
     set_tests_properties(recomp-runtime-input-host-keyboard-menu PROPERTIES ENVIRONMENT "RECOMP_TEST_FOCUSED=1")
+    add_test(NAME recomp-runtime-input-host-keyboard-json COMMAND recomp_input_host_test keyboard-json)
+    set_tests_properties(recomp-runtime-input-host-keyboard-json PROPERTIES
+        ENVIRONMENT "RECOMP_KEYBOARD_PORT=2;RECOMP_TEST_FOCUSED=1")
 endif()
 if(TARGET recomp_d3d_presenter_sdl_gpu_test)
     add_test(NAME recomp-runtime-d3d-presenter COMMAND recomp_d3d_presenter_sdl_gpu_test)
@@ -1182,6 +1191,8 @@ endif()
 
 add_executable(recomp_controller_settings_test controller_settings.cpp controller_settings_test.cpp)
 add_test(NAME recomp-runtime-controller-settings COMMAND recomp_controller_settings_test)
+add_executable(recomp_controller_names_test controller_names.c controller_names_test.c)
+add_test(NAME recomp-runtime-controller-names COMMAND recomp_controller_names_test)
 
 add_executable(recomp_guest_heap_test guest_heap.c guest_heap_test.c)
 add_test(NAME recomp-runtime-guest-heap COMMAND recomp_guest_heap_test)

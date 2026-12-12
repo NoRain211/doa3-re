@@ -1,16 +1,30 @@
 #include "input_host_win32.h"
+#include "input_bindings.h"
 #include "input_keyboard_win32.h"
 #include "input_pulse_source.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <pthread.h>
 #endif
 #include <SDL3/SDL.h>
 
+#include <ctype.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+#ifdef _WIN32
+static SRWLOCK host_lock = SRWLOCK_INIT;
+#define lock_host() AcquireSRWLockExclusive(&host_lock)
+#define unlock_host() ReleaseSRWLockExclusive(&host_lock)
+#else
+static pthread_mutex_t host_lock = PTHREAD_MUTEX_INITIALIZER;
+#define lock_host() pthread_mutex_lock(&host_lock)
+#define unlock_host() pthread_mutex_unlock(&host_lock)
+#endif
 
 enum {
     XBOX_DPAD_UP = 0x0001u,
@@ -26,11 +40,23 @@ enum {
 };
 
 static SDL_Gamepad *pads[RECOMP_INPUT_PORT_COUNT];
+static bool pad_connected[RECOMP_INPUT_PORT_COUNT];
+static SDL_GamepadType pad_types[RECOMP_INPUT_PORT_COUNT];
+/* Each pad's name as the game can draw it, empty when it has nothing to show. */
+static char pad_names[RECOMP_INPUT_PORT_COUNT][RECOMP_CONTROLLER_NAME_MAX + 1];
+static uint32_t keyboard_port;
+static bool keyboard_port_explicit;
+static bool last_input_keyboard;
+static bool keyboard_last_focused;
 
 #ifdef _WIN32
 #define KEY(virtual_key, scancode) (virtual_key)
 #else
 #define KEY(virtual_key, scancode) (scancode)
+enum {
+    VK_BACK = 0x08, VK_TAB = 0x09, VK_RETURN = 0x0d, VK_LEFT = 0x25,
+    VK_UP = 0x26, VK_RIGHT = 0x27, VK_DOWN = 0x28,
+};
 #endif
 
 #ifdef RECOMP_INPUT_TEST
@@ -98,8 +124,8 @@ static bool trace_enabled(void)
 }
 
 #ifndef _WIN32
-/* RECOMP_KEYMAP holds Windows virtual keys; SDL reads scancodes. These are
-   the keys run_game.py lets a player bind. */
+/* Bindings store Windows virtual keys; SDL reads scancodes. These are
+   the keys private/keyboard.json and run_game.py let a player bind. */
 static uint8_t scancode_from_vk(unsigned long vk)
 {
     if (vk >= 'A' && vk <= 'Z') return (uint8_t)(SDL_SCANCODE_A + (vk - 'A'));
@@ -133,26 +159,23 @@ static uint8_t key_from_vk(unsigned long vk)
 #endif
 }
 
-/* The keys that press pad buttons for port 0. RECOMP_KEYMAP="name=hexVK,..."
-   (built by run_game.py from private/keyboard.json) replaces the defaults. */
-static struct { const char *name; uint8_t key; uint16_t button; int analog; } keymap[] = {
-    {"up", KEY(VK_UP, SDL_SCANCODE_UP), XBOX_DPAD_UP, -1},
-    {"down", KEY(VK_DOWN, SDL_SCANCODE_DOWN), XBOX_DPAD_DOWN, -1},
-    {"left", KEY(VK_LEFT, SDL_SCANCODE_LEFT), XBOX_DPAD_LEFT, -1},
-    {"right", KEY(VK_RIGHT, SDL_SCANCODE_RIGHT), XBOX_DPAD_RIGHT, -1},
-    {"start", KEY(VK_RETURN, SDL_SCANCODE_RETURN), XBOX_START, -1},
-    {"back", KEY(VK_BACK, SDL_SCANCODE_BACKSPACE), XBOX_BACK, -1},
-    {"a", KEY('Z', SDL_SCANCODE_Z), 0, RECOMP_INPUT_ANALOG_A},
-    {"b", KEY('X', SDL_SCANCODE_X), 0, RECOMP_INPUT_ANALOG_B},
-    {"x", KEY('A', SDL_SCANCODE_A), 0, RECOMP_INPUT_ANALOG_X},
-    {"y", KEY('S', SDL_SCANCODE_S), 0, RECOMP_INPUT_ANALOG_Y},
-    {"white", KEY('Q', SDL_SCANCODE_Q), 0, RECOMP_INPUT_ANALOG_WHITE},
-    {"black", KEY('W', SDL_SCANCODE_W), 0, RECOMP_INPUT_ANALOG_BLACK},
-    {"ltrig", KEY('E', SDL_SCANCODE_E), 0, RECOMP_INPUT_ANALOG_LTRIG},
-    {"rtrig", KEY('R', SDL_SCANCODE_R), 0, RECOMP_INPUT_ANALOG_RTRIG},
-    /* A keyboard has no stick to click; Tab opens the swimsuit menu as L3 does. */
-    {"l3", KEY(VK_TAB, SDL_SCANCODE_TAB), XBOX_LEFT_THUMB, -1},
+/* Host pad buttons a binding can take. SDL names face buttons by position,
+   so Cross/Circle/Square/Triangle land on the Xbox A/B/X/Y slots. */
+static const struct { int button, axis; } pad_sources[RECOMP_INPUT_PAD_SOURCE_COUNT] = {
+    [RECOMP_INPUT_PAD_SOURCE_A] = {SDL_GAMEPAD_BUTTON_SOUTH, -1}, [RECOMP_INPUT_PAD_SOURCE_B] = {SDL_GAMEPAD_BUTTON_EAST, -1},
+    [RECOMP_INPUT_PAD_SOURCE_X] = {SDL_GAMEPAD_BUTTON_WEST, -1}, [RECOMP_INPUT_PAD_SOURCE_Y] = {SDL_GAMEPAD_BUTTON_NORTH, -1},
+    [RECOMP_INPUT_PAD_SOURCE_BACK] = {SDL_GAMEPAD_BUTTON_BACK, -1}, [RECOMP_INPUT_PAD_SOURCE_START] = {SDL_GAMEPAD_BUTTON_START, -1},
+    [RECOMP_INPUT_PAD_SOURCE_LB] = {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, -1}, [RECOMP_INPUT_PAD_SOURCE_RB] = {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, -1},
+    [RECOMP_INPUT_PAD_SOURCE_LT] = {-1, SDL_GAMEPAD_AXIS_LEFT_TRIGGER}, [RECOMP_INPUT_PAD_SOURCE_RT] = {-1, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER},
+    [RECOMP_INPUT_PAD_SOURCE_LS] = {SDL_GAMEPAD_BUTTON_LEFT_STICK, -1}, [RECOMP_INPUT_PAD_SOURCE_RS] = {SDL_GAMEPAD_BUTTON_RIGHT_STICK, -1},
+    [RECOMP_INPUT_PAD_SOURCE_UP] = {SDL_GAMEPAD_BUTTON_DPAD_UP, -1}, [RECOMP_INPUT_PAD_SOURCE_DOWN] = {SDL_GAMEPAD_BUTTON_DPAD_DOWN, -1},
+    [RECOMP_INPUT_PAD_SOURCE_LEFT] = {SDL_GAMEPAD_BUTTON_DPAD_LEFT, -1}, [RECOMP_INPUT_PAD_SOURCE_RIGHT] = {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, -1},
+    [RECOMP_INPUT_PAD_SOURCE_MISC] = {SDL_GAMEPAD_BUTTON_MISC1, -1}, [RECOMP_INPUT_PAD_SOURCE_P1] = {SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1, -1},
+    [RECOMP_INPUT_PAD_SOURCE_P2] = {SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2, -1}, [RECOMP_INPUT_PAD_SOURCE_P3] = {SDL_GAMEPAD_BUTTON_LEFT_PADDLE1, -1},
+    [RECOMP_INPUT_PAD_SOURCE_P4] = {SDL_GAMEPAD_BUTTON_LEFT_PADDLE2, -1}, [RECOMP_INPUT_PAD_SOURCE_TOUCHPAD] = {SDL_GAMEPAD_BUTTON_TOUCHPAD, -1},
 };
+
+
 
 /* A bound Shift or Ctrl accepts either side, as the camera keys do. */
 static bool pressed_binding(uint8_t key)
@@ -166,32 +189,120 @@ static bool pressed_binding(uint8_t key)
 #endif
 }
 
-static void load_keymap(void)
+
+
+
+void recomp_input_host_set_keyboard_port(uint32_t port)
 {
-    static bool loaded;
-    bool bound[sizeof keymap / sizeof keymap[0]] = {false};
-    if (loaded) return;
-    loaded = true;
-    const char *at = getenv("RECOMP_KEYMAP");
-    while (at != NULL && *at != '\0') {
-        const char *next = strchr(at, ',');
-        const char *equals = strchr(at, '=');
-        if (equals != NULL && (next == NULL || equals < next)) { /* an entry without = is skipped */
-            const uint8_t key = key_from_vk(strtoul(equals + 1, NULL, 16));
-            for (size_t i = 0; i < sizeof keymap / sizeof keymap[0]; ++i) {
-                if (key != 0u && strlen(keymap[i].name) == (size_t)(equals - at) &&
-                    strncmp(at, keymap[i].name, equals - at) == 0) {
-                    keymap[i].key = key;
-                    bound[i] = true;
-                }
-            }
-        }
-        at = next != NULL ? next + 1 : NULL;
+    if (port >= RECOMP_INPUT_PORT_COUNT) return;
+    lock_host();
+    keyboard_port = port;
+    keyboard_port_explicit = true;
+    unlock_host();
+}
+
+uint32_t recomp_input_host_keyboard_port(void)
+{
+    lock_host();
+    static bool env_read;
+    if (!env_read) {
+        env_read = true;
+        const char *port_env = getenv("RECOMP_KEYBOARD_PORT");
+        if (!keyboard_port_explicit && port_env != NULL && port_env[0] >= '0' && port_env[0] <= '3' && port_env[1] == '\0')
+            keyboard_port = (uint32_t)(port_env[0] - '0');
     }
-    /* A key given to one button leaves the button that had it by default. */
-    for (size_t i = 0; i < sizeof keymap / sizeof keymap[0]; ++i)
-        for (size_t j = 0; j < sizeof keymap / sizeof keymap[0]; ++j)
-            if (!bound[i] && bound[j] && keymap[i].key == keymap[j].key) keymap[i].key = 0u;
+    const uint32_t port = keyboard_port;
+    unlock_host();
+    return port;
+}
+
+bool recomp_input_host_pad_connected(uint32_t port)
+{
+    if (port >= RECOMP_INPUT_PORT_COUNT) return false;
+    lock_host();
+    const bool connected = pad_connected[port];
+    unlock_host();
+    return connected;
+}
+
+bool recomp_input_host_pad_name(uint32_t port, char name[RECOMP_CONTROLLER_NAME_MAX + 1])
+{
+    name[0] = 0;
+    if (port >= RECOMP_INPUT_PORT_COUNT) return false;
+    lock_host();
+    const bool shown = pad_names[port][0] != 0;
+    memcpy(name, pad_names[port], sizeof pad_names[port]);
+    unlock_host();
+    return shown;
+}
+
+static bool playstation_type(SDL_GamepadType type)
+{
+    return type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5;
+}
+
+bool recomp_input_host_port_playstation_pad(uint32_t port)
+{
+    lock_host();
+    const bool ps = port < RECOMP_INPUT_PORT_COUNT && pad_connected[port] && playstation_type(pad_types[port]);
+    unlock_host();
+    return ps;
+}
+
+int recomp_input_host_port_pad_family(uint32_t port)
+{
+    lock_host();
+    const SDL_GamepadType type = port < RECOMP_INPUT_PORT_COUNT && pad_connected[port]
+        ? pad_types[port] : SDL_GAMEPAD_TYPE_UNKNOWN;
+    unlock_host();
+    switch (type) {
+    case SDL_GAMEPAD_TYPE_PS3: return RECOMP_INPUT_PAD_FAMILY_PS3;
+    case SDL_GAMEPAD_TYPE_PS4: return RECOMP_INPUT_PAD_FAMILY_PS4;
+    case SDL_GAMEPAD_TYPE_PS5: return RECOMP_INPUT_PAD_FAMILY_PS5;
+    default: return RECOMP_INPUT_PAD_FAMILY_XBOX;
+    }
+}
+
+/* With host_lock held. */
+static SDL_GamepadType active_pad_type_locked(bool *any_connected)
+{
+    for (uint32_t port = 0u; port < RECOMP_INPUT_PORT_COUNT; ++port) {
+        if (!pad_connected[port]) continue;
+        *any_connected = true;
+#ifdef RECOMP_INPUT_TEST
+        const char *fake = getenv("RECOMP_TEST_PAD_TYPE");
+        if (fake != NULL) {
+            if (strcmp(fake, "ps3") == 0) return SDL_GAMEPAD_TYPE_PS3;
+            if (strcmp(fake, "ps4") == 0) return SDL_GAMEPAD_TYPE_PS4;
+            if (strcmp(fake, "ps5") == 0) return SDL_GAMEPAD_TYPE_PS5;
+            if (strcmp(fake, "xbox") == 0) return SDL_GAMEPAD_TYPE_XBOX360;
+        }
+#endif
+        return pad_types[port];
+    }
+    *any_connected = false;
+    return SDL_GAMEPAD_TYPE_UNKNOWN;
+}
+
+bool recomp_input_host_playstation_pad(void)
+{
+    lock_host();
+    bool any = false;
+    const bool ps = playstation_type(active_pad_type_locked(&any));
+    unlock_host();
+    return ps;
+}
+
+RecompInputPromptMode recomp_input_host_prompt_mode(void)
+{
+    lock_host();
+    bool any = false;
+    const SDL_GamepadType type = active_pad_type_locked(&any);
+    const RecompInputPromptMode mode = (!any || last_input_keyboard)
+        ? RECOMP_INPUT_PROMPT_KEYBOARD
+        : playstation_type(type) ? RECOMP_INPUT_PROMPT_PLAYSTATION : RECOMP_INPUT_PROMPT_XBOX;
+    unlock_host();
+    return mode;
 }
 
 /* Only the test target defines RECOMP_INPUT_TEST, so RECOMP_TEST_FOCUSED
@@ -207,7 +318,7 @@ static bool test_focused(void)
 #endif
 }
 
-static RecompInputGamepad keyboard_buttons; /* what the keymap pressed in port 0's last sample */
+static RecompInputGamepad keyboard_buttons; /* what the keymap pressed in its last sample */
 static RecompInputGamepad typing_buttons;   /* the part of it pressed by keys that type text */
 
 void recomp_input_host_keyboard_buttons(RecompInputGamepad *pressed_buttons)
@@ -257,6 +368,11 @@ static void update_pads(void)
         if (pads[port] != NULL && !SDL_GamepadConnected(pads[port])) {
             SDL_CloseGamepad(pads[port]);
             pads[port] = NULL;
+            lock_host();
+            pad_connected[port] = false;
+            pad_types[port] = SDL_GAMEPAD_TYPE_UNKNOWN;
+            pad_names[port][0] = 0;
+            unlock_host();
         }
     }
     int count = 0;
@@ -274,6 +390,14 @@ static void update_pads(void)
         if (!open && free_port < RECOMP_INPUT_PORT_COUNT) {
             pads[free_port] = SDL_OpenGamepad(ids[i]);
             if (pads[free_port] != NULL) {
+                const SDL_GamepadType type = SDL_GetGamepadType(pads[free_port]);
+                char shown[RECOMP_CONTROLLER_NAME_MAX + 1];
+                recomp_controller_name(SDL_GetGamepadName(pads[free_port]), shown);
+                lock_host();
+                pad_connected[free_port] = true;
+                pad_types[free_port] = type;
+                memcpy(pad_names[free_port], shown, sizeof shown);
+                unlock_host();
                 fprintf(stderr, "recomp input: gamepad '%s' on port=%u\n",
                     SDL_GetGamepadName(pads[free_port]), (unsigned)free_port);
             }
@@ -354,9 +478,16 @@ static uint8_t pressed_pressure(void)
     return (uint8_t)pressure;
 }
 
-static uint8_t button_pressure(SDL_Gamepad *gamepad, SDL_GamepadButton button)
+static uint8_t source_value(SDL_Gamepad *gamepad, int source, bool is_trigger)
 {
-    return SDL_GetGamepadButton(gamepad, button) ? pressed_pressure() : 0u;
+    if (source < 0 || source >= RECOMP_INPUT_PAD_SOURCE_COUNT) return 0u;
+    if (pad_sources[source].axis >= 0) {
+        const uint8_t raw = (uint8_t)(SDL_GetGamepadAxis(gamepad, (SDL_GamepadAxis)pad_sources[source].axis) >> 7);
+        if (is_trigger) return raw;
+        return raw > RECOMP_INPUT_TRIGGER_DOWN ? pressed_pressure() : 0u;
+    }
+    if (!SDL_GetGamepadButton(gamepad, (SDL_GamepadButton)pad_sources[source].button)) return 0u;
+    return is_trigger ? 0xffu : pressed_pressure();
 }
 
 /* SDL Y axes point down; XInput Y axes point up. */
@@ -368,37 +499,25 @@ static int16_t up_axis(SDL_Gamepad *gamepad, SDL_GamepadAxis axis)
 
 static void read_pad(SDL_Gamepad *host, RecompInputGamepad *gamepad)
 {
-    static const struct { SDL_GamepadButton button; uint16_t mask; } digital[] = {
-        {SDL_GAMEPAD_BUTTON_DPAD_UP, XBOX_DPAD_UP},
-        {SDL_GAMEPAD_BUTTON_DPAD_DOWN, XBOX_DPAD_DOWN},
-        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, XBOX_DPAD_LEFT},
-        {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, XBOX_DPAD_RIGHT},
-        {SDL_GAMEPAD_BUTTON_START, XBOX_START},
-        {SDL_GAMEPAD_BUTTON_BACK, XBOX_BACK},
-        {SDL_GAMEPAD_BUTTON_LEFT_STICK, XBOX_LEFT_THUMB},
-        {SDL_GAMEPAD_BUTTON_RIGHT_STICK, XBOX_RIGHT_THUMB},
-    };
-    for (size_t i = 0; i < sizeof digital / sizeof digital[0]; ++i) {
-        if (SDL_GetGamepadButton(host, digital[i].button)) {
-            gamepad->buttons |= digital[i].mask;
+    RecompInputBindingEntry bound[RECOMP_INPUT_BIND_COUNT];
+    recomp_input_bindings_snapshot(true, bound);
+    if (SDL_GetGamepadButton(host, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) gamepad->buttons |= XBOX_RIGHT_THUMB;
+    for (size_t i = 0; i < RECOMP_INPUT_BIND_COUNT; ++i) {
+        const int src = bound[i].source;
+        if (src < 0 || src >= RECOMP_INPUT_PAD_SOURCE_COUNT) continue;
+        if (bound[i].button != 0u) {
+            const bool down = pad_sources[src].axis >= 0
+                ? (uint8_t)(SDL_GetGamepadAxis(host, (SDL_GamepadAxis)pad_sources[src].axis) >> 7) > RECOMP_INPUT_TRIGGER_DOWN
+                : SDL_GetGamepadButton(host, (SDL_GamepadButton)pad_sources[src].button);
+            if (down) gamepad->buttons |= bound[i].button;
+        } else {
+            const bool is_trigger = bound[i].analog == RECOMP_INPUT_ANALOG_LTRIG ||
+                bound[i].analog == RECOMP_INPUT_ANALOG_RTRIG;
+            const uint8_t value = source_value(host, src, is_trigger);
+            if (value > gamepad->analog_buttons[bound[i].analog])
+                gamepad->analog_buttons[bound[i].analog] = value;
         }
     }
-    /* SDL names face buttons by position, so Cross/Circle/Square/Triangle
-       land on the Xbox A/B/X/Y slots. */
-    gamepad->analog_buttons[RECOMP_INPUT_ANALOG_A] = button_pressure(host, SDL_GAMEPAD_BUTTON_SOUTH);
-    gamepad->analog_buttons[RECOMP_INPUT_ANALOG_B] = button_pressure(host, SDL_GAMEPAD_BUTTON_EAST);
-    gamepad->analog_buttons[RECOMP_INPUT_ANALOG_X] = button_pressure(host, SDL_GAMEPAD_BUTTON_WEST);
-    gamepad->analog_buttons[RECOMP_INPUT_ANALOG_Y] = button_pressure(host, SDL_GAMEPAD_BUTTON_NORTH);
-    /* White sits left of Black on the Xbox pad, as Q is left of W. */
-    gamepad->analog_buttons[RECOMP_INPUT_ANALOG_WHITE] =
-        button_pressure(host, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
-    gamepad->analog_buttons[RECOMP_INPUT_ANALOG_BLACK] =
-        button_pressure(host, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-    /* SDL triggers are 0..32767; the guest expects 0..255. */
-    gamepad->analog_buttons[RECOMP_INPUT_ANALOG_LTRIG] =
-        (uint8_t)(SDL_GetGamepadAxis(host, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) >> 7);
-    gamepad->analog_buttons[RECOMP_INPUT_ANALOG_RTRIG] =
-        (uint8_t)(SDL_GetGamepadAxis(host, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) >> 7);
     gamepad->thumb_lx = SDL_GetGamepadAxis(host, SDL_GAMEPAD_AXIS_LEFTX);
     gamepad->thumb_ly = up_axis(host, SDL_GAMEPAD_AXIS_LEFTY);
     gamepad->thumb_rx = SDL_GetGamepadAxis(host, SDL_GAMEPAD_AXIS_RIGHTX);
@@ -449,34 +568,54 @@ static void withhold_for_combo(uint32_t port, RecompInputGamepad *gamepad)
     gamepad->thumb_lx = gamepad->thumb_ly = gamepad->thumb_rx = gamepad->thumb_ry = 0;
 }
 
-/* Port 0's keys pressed onto its pad; false while the window does not have the keyboard. */
-static bool merge_keyboard(RecompInputGamepad *gamepad)
+static bool pad_has_input(const RecompInputGamepad *gamepad)
+{
+    if (gamepad->buttons != 0u) return true;
+    for (unsigned i = 0u; i < RECOMP_INPUT_ANALOG_BUTTON_COUNT; ++i)
+        if (recomp_input_analog_down(gamepad, i)) return true;
+    return gamepad->thumb_lx > 16000 || gamepad->thumb_lx < -16000 ||
+        gamepad->thumb_ly > 16000 || gamepad->thumb_ly < -16000 ||
+        gamepad->thumb_rx > 16000 || gamepad->thumb_rx < -16000 ||
+        gamepad->thumb_ry > 16000 || gamepad->thumb_ry < -16000;
+}
+
+/* Samples the keyboard bindings into keyboard_buttons and typing_buttons;
+   false while the window does not have the keyboard. */
+static bool sample_keyboard(void)
 {
     memset(&keyboard_buttons, 0, sizeof keyboard_buttons);
     memset(&typing_buttons, 0, sizeof typing_buttons);
-    if (!focused() && !test_focused()) return false;
+    if (!focused() && !test_focused()) {
+        keyboard_last_focused = false;
+        return false;
+    }
+    keyboard_last_focused = true;
 
-    load_keymap();
+    RecompInputBindingEntry bound[RECOMP_INPUT_BIND_COUNT];
+    recomp_input_bindings_snapshot(false, bound);
     /* Alt+Enter switches fullscreen. The presenter swallows its messages, not
        the key's state, so Enter presses nothing from then until it is let go. */
     static bool alt_enter;
     const int enter = KEY(VK_RETURN, SDL_SCANCODE_RETURN);
     if (!pressed(enter)) alt_enter = false;
     else if (pressed(KEY(VK_MENU, SDL_SCANCODE_LALT)) || pressed(KEY(VK_MENU, SDL_SCANCODE_RALT))) alt_enter = true;
-    for (size_t i = 0; i < sizeof keymap / sizeof keymap[0]; ++i) {
-        if (keymap[i].key == 0u || (alt_enter && keymap[i].key == enter) || !pressed_binding(keymap[i].key)) continue;
-        RecompInputGamepad *const into[2] = {&keyboard_buttons, types_text(keymap[i].key) ? &typing_buttons : NULL};
+    for (size_t i = 0; i < RECOMP_INPUT_BIND_COUNT; ++i) {
+        if (bound[i].source < 0) continue;
+        const uint8_t key = key_from_vk((unsigned long)bound[i].source);
+        if (key == 0u || (alt_enter && key == enter) || !pressed_binding(key)) continue;
+        RecompInputGamepad *const into[2] = {&keyboard_buttons, types_text(key) ? &typing_buttons : NULL};
         for (unsigned j = 0; j < 2u && into[j] != NULL; ++j) {
-            if (keymap[i].button != 0u) into[j]->buttons |= keymap[i].button;
-            else if (keymap[i].analog == RECOMP_INPUT_ANALOG_LTRIG || keymap[i].analog == RECOMP_INPUT_ANALOG_RTRIG)
-                into[j]->analog_buttons[keymap[i].analog] = 0xffu;
-            else into[j]->analog_buttons[keymap[i].analog] = pressed_pressure();
+            if (bound[i].button != 0u) into[j]->buttons |= bound[i].button;
+            else if (bound[i].analog == RECOMP_INPUT_ANALOG_LTRIG || bound[i].analog == RECOMP_INPUT_ANALOG_RTRIG)
+                into[j]->analog_buttons[bound[i].analog] = 0xffu;
+            else into[j]->analog_buttons[bound[i].analog] = pressed_pressure();
         }
     }
-    gamepad->buttons |= keyboard_buttons.buttons;
-    for (unsigned i = 0; i < RECOMP_INPUT_ANALOG_BUTTON_COUNT; ++i) /* the harder press of pad and key */
-        if (keyboard_buttons.analog_buttons[i] > gamepad->analog_buttons[i])
-            gamepad->analog_buttons[i] = keyboard_buttons.analog_buttons[i];
+    if (pad_has_input(&keyboard_buttons)) {
+        lock_host();
+        last_input_keyboard = true;
+        unlock_host();
+    }
     return true;
 }
 
@@ -488,14 +627,41 @@ static bool sample(uint32_t port, RecompInputGamepad *gamepad, uint16_t *stick_c
     memset(gamepad, 0, sizeof *gamepad);
     update_pads();
     SDL_Gamepad *host = pads[port];
-    if (host != NULL) read_pad(host, gamepad);
-    /* The keyboard drives port 0 only, so port 0 is always there. */
-    if (port != 0u && host == NULL) return false;
+    if (host != NULL) {
+        read_pad(host, gamepad);
+        if (pad_has_input(gamepad)) {
+            lock_host();
+            last_input_keyboard = false;
+            unlock_host();
+        }
+    }
+    const uint32_t kb_port = recomp_input_host_keyboard_port();
+    /* Port 0 samples the keys for the host hotkeys, the keyboard's port for
+       its pad. Polling the keys is stateless, so each port takes its own read
+       and no order of ports can serve a stale one. */
+    if (port == 0u || port == kb_port) sample_keyboard();
+    if (port != kb_port) {
+        if (host == NULL) {
+            if (port == 0u) trace_sample(gamepad, host, keyboard_last_focused);
+            /* Port 0 stays connected, neutral, with the keyboard on another
+               port: a netplay session keeps sending a pad for it. */
+            return port == 0u;
+        }
+        *stick_clicks = gamepad->buttons & (XBOX_LEFT_THUMB | XBOX_RIGHT_THUMB);
+        if (combo_hook != NULL) withhold_for_combo(port, gamepad);
+        if (port == 0u) trace_sample(gamepad, host, keyboard_last_focused);
+        return true;
+    }
     /* Keys first, so the keyboard's Tab (L3) and menu buttons reach the combo hook. */
-    const bool keys = port == 0u && merge_keyboard(gamepad);
+    if (keyboard_last_focused) {
+        gamepad->buttons |= keyboard_buttons.buttons;
+        for (unsigned i = 0; i < RECOMP_INPUT_ANALOG_BUTTON_COUNT; ++i) /* the harder press of pad and key */
+            if (keyboard_buttons.analog_buttons[i] > gamepad->analog_buttons[i])
+                gamepad->analog_buttons[i] = keyboard_buttons.analog_buttons[i];
+    }
     *stick_clicks = gamepad->buttons & (XBOX_LEFT_THUMB | XBOX_RIGHT_THUMB);
     if (combo_hook != NULL) withhold_for_combo(port, gamepad);
-    if (port == 0u) trace_sample(gamepad, host, keys);
+    if (port == 0u) trace_sample(gamepad, host, keyboard_last_focused);
     return true;
 }
 
@@ -504,6 +670,7 @@ bool recomp_input_host_key(RecompInputHostKey key)
     if (!focused()) return false;
     switch (key) {
     case RECOMP_INPUT_HOST_KEY_F1: return pressed(KEY(VK_F1, SDL_SCANCODE_F1));
+    case RECOMP_INPUT_HOST_KEY_F2: return pressed(KEY(VK_F2, SDL_SCANCODE_F2));
     case RECOMP_INPUT_HOST_KEY_GRAVE: return pressed(KEY(VK_OEM_3, SDL_SCANCODE_GRAVE));
     case RECOMP_INPUT_HOST_KEY_F12: return pressed(KEY(VK_F12, SDL_SCANCODE_F12));
     case RECOMP_INPUT_HOST_KEY_W: return pressed(KEY('W', SDL_SCANCODE_W));
@@ -520,8 +687,12 @@ bool recomp_input_host_key(RecompInputHostKey key)
     case RECOMP_INPUT_HOST_KEY_H: return pressed(KEY('H', SDL_SCANCODE_H));
     case RECOMP_INPUT_HOST_KEY_PERIOD: return pressed(KEY(VK_OEM_PERIOD, SDL_SCANCODE_PERIOD));
     case RECOMP_INPUT_HOST_KEY_BACKSLASH: return pressed(KEY(VK_OEM_5, SDL_SCANCODE_BACKSLASH));
+    case RECOMP_INPUT_HOST_KEY_LEFT_BRACKET: return pressed(KEY(VK_OEM_4, SDL_SCANCODE_LEFTBRACKET));
+    case RECOMP_INPUT_HOST_KEY_RIGHT_BRACKET: return pressed(KEY(VK_OEM_6, SDL_SCANCODE_RIGHTBRACKET));
     case RECOMP_INPUT_HOST_KEY_MINUS: return pressed(KEY(VK_OEM_MINUS, SDL_SCANCODE_MINUS));
     case RECOMP_INPUT_HOST_KEY_EQUALS: return pressed(KEY(VK_OEM_PLUS, SDL_SCANCODE_EQUALS));
+    case RECOMP_INPUT_HOST_KEY_PAGE_UP: return pressed(KEY(0x21, SDL_SCANCODE_PAGEUP));
+    case RECOMP_INPUT_HOST_KEY_PAGE_DOWN: return pressed(KEY(0x22, SDL_SCANCODE_PAGEDOWN));
     case RECOMP_INPUT_HOST_KEY_UP: return pressed(KEY(VK_UP, SDL_SCANCODE_UP));
     case RECOMP_INPUT_HOST_KEY_DOWN: return pressed(KEY(VK_DOWN, SDL_SCANCODE_DOWN));
     case RECOMP_INPUT_HOST_KEY_LEFT: return pressed(KEY(VK_LEFT, SDL_SCANCODE_LEFT));

@@ -183,3 +183,18 @@ one skipped). CMake configure and Debug build passed, and
 `ctest --test-dir build/recomp-runtime -C Debug --output-on-failure` passed
 14/14. The separately built whole-program runner produced the observations
 above.
+
+## Binding store and controller names
+
+`recomp-runtime/input_bindings.c` holds the binding store: the default keys
+and host pad buttons for each pad button, their names, and the
+`RECOMP_KEYBOARD_SETTINGS` and `RECOMP_KEYMAP` loaders. `input_host_win32.c`
+samples the keys and pads through it. It also names a source as the pad's
+family prints it (Cross, Circle, Share, Options on PlayStation pads), which
+the free camera's controls dock uses.
+
+`recomp_input_host_pad_name(port)` gives the host name of the pad on a port,
+cleaned by `controller_names.c` so the game's font can draw it: whitespace
+collapses, characters past ASCII become `?`, and a name past 26 characters is
+cut with `...`. DOA3 has no on-screen use for it yet; DOA2U's PC SETTINGS
+menu lists controllers by it.
