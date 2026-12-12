@@ -171,9 +171,9 @@ void recomp_dsound_api_reset(void)
 }
 
 #ifdef _WIN32
-static volatile LONG output_suppressed;
+static volatile LONG output_suppressed, output_muted;
 #else
-static atomic_bool output_suppressed;
+static atomic_bool output_suppressed, output_muted;
 #endif
 
 void recomp_dsound_set_output_suppressed(bool suppressed)
@@ -191,6 +191,24 @@ bool recomp_dsound_output_suppressed(void)
     return InterlockedCompareExchange(&output_suppressed, 0, 0) != 0;
 #else
     return atomic_load(&output_suppressed);
+#endif
+}
+
+void recomp_dsound_set_output_muted(bool muted)
+{
+#ifdef _WIN32
+    InterlockedExchange(&output_muted, muted);
+#else
+    atomic_store(&output_muted, muted);
+#endif
+}
+
+bool recomp_dsound_output_muted(void)
+{
+#ifdef _WIN32
+    return InterlockedCompareExchange(&output_muted, 0, 0) != 0;
+#else
+    return atomic_load(&output_muted);
 #endif
 }
 
@@ -507,7 +525,8 @@ static void output_span(Buffer *clock, RecompDsoundBufferModel *play,
         }
     }
     const uint32_t slot = (uint32_t)(clock - buffers);
-    const int32_t volume = clock->volume + clock->attenuation;
+    /* Muted (a Jukebox preview), the voice and its reverb send play at -100 dB. */
+    const int32_t volume = recomp_dsound_output_muted() ? -10000 : clock->volume + clock->attenuation;
     if (recomp_dsound_output_suppressed()) return;
     if (!clock->is3d) {
         recomp_audio_output_submit(slot, pcm, bytes, play->sample_rate, channels, bits, volume);

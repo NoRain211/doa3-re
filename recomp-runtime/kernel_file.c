@@ -1,4 +1,5 @@
 #include "kernel_abi.h"
+#include "afs_slots.h"
 #include "runtime.h"
 #include "directory_model.h"
 #include "device_model.h"
@@ -83,6 +84,8 @@ typedef struct FileHandleEntry {
     uint32_t save_owner;
     uint32_t delete_owner;
     int utility_root; /* a bare utility drive or its root folder, which the guest dismounts */
+    int afs_overlay; /* reads through the Jukebox's slots (afs_slots.h) */
+    int afs_writer;  /* may write a bgm.afs: holds new opens to the plain file */
     char host_path[MAX_PATH_LEN];
 } FileHandleEntry;
 
@@ -215,6 +218,7 @@ void recomp_kernel_file_reset(void)
     for (size_t i = 0; i < MAX_FILE_HANDLES; ++i) {
         HANDLE host = file_handles[i].host_handle;
         if (file_handles[i].active && host != NULL && host != INVALID_HANDLE_VALUE) CloseHandle(host);
+        if (file_handles[i].active && file_handles[i].afs_writer) recomp_afs_slots_writer(false);
         recomp_directory_reset(&file_handles[i].directory);
     }
     memset(file_handles, 0, sizeof file_handles);
@@ -338,6 +342,34 @@ static bool save_write_allowed(const FileHandleEntry *entry, uint32_t owner)
     return true;
 }
 
+/* The Jukebox's music archive (afs_slots.h). A read-only open of the Z:
+   cache's bgm.afs at the disc's size reads through the slots; D:'s copy never
+   does. An open that may write any bgm.afs (the game's D: to Z: cache copy)
+   holds every later open to the plain file until it closes, so the copy
+   neither reads nor writes the overlay's layout. Queries still report the
+   host file's size: the game compares the cache's size with the disc's. */
+static void afs_slots_open(FileHandleEntry *entry, HANDLE host_handle, const char *host_path,
+    uint32_t desired_access)
+{
+    LARGE_INTEGER size;
+    entry->afs_overlay = entry->afs_writer = 0;
+    if (!recomp_afs_slots_is_archive(host_path)) return;
+    if (recomp_afs_slots_open_writes(desired_access)) {
+        entry->afs_writer = 1;
+        recomp_afs_slots_writer(true);
+    } else if (host_handle != INVALID_HANDLE_VALUE && GetFileSizeEx(host_handle, &size) &&
+               recomp_afs_slots_attach(host_path, (uint64_t)size.QuadPart)) {
+        entry->afs_overlay = 1;
+        fprintf(stderr, "recomp jukebox: serving %s through its slots\n", host_path);
+    }
+}
+
+static void afs_slots_close(FileHandleEntry *entry)
+{
+    if (entry->afs_writer) recomp_afs_slots_writer(false);
+    entry->afs_overlay = entry->afs_writer = 0;
+}
+
 static uint32_t register_file_handle(
     HANDLE host_handle,
     FileHandleKind kind,
@@ -372,6 +404,9 @@ static uint32_t register_file_handle(
             file_handles[i].delete_on_close = 0;
             file_handles[i].utility_root = 0;
             file_handles[i].read_filter = NULL;
+            file_handles[i].afs_overlay = file_handles[i].afs_writer = 0;
+            if (kind == FILE_HANDLE_HOST_FILE)
+                afs_slots_open(&file_handles[i], host_handle, host_path, desired_access);
             file_handles[i].save_owner = file_handles[i].save_owned ? current_save_owner() : 0u;
             file_handles[i].delete_owner = 0u;
             file_handles[i].host_handle = host_handle;
@@ -1185,6 +1220,7 @@ static void apply_delete_on_close_option(
         if (*status != RECOMP_STATUS_SUCCESS) {
             if (entry->host_handle != INVALID_HANDLE_VALUE) CloseHandle(entry->host_handle);
             entry->active = 0;
+            afs_slots_close(entry);
             recomp_directory_reset(&entry->directory);
             *guest_handle = 0u;
         }
@@ -2255,12 +2291,12 @@ static void bridge_nt_read_file(void)
             ? NULL
             : (void *)recomp_memory(buffer, length);
         DWORD host_bytes_read = 0u;
-        if (!ReadFile(
-                file_handles[i].host_handle,
-                host_buffer,
-                length,
-                &host_bytes_read,
-                NULL)) {
+        uint32_t slot_bytes_read = 0u;
+        const BOOL host_read_ok = file_handles[i].afs_overlay
+            ? recomp_afs_slots_read(read_offset, host_buffer, length, &slot_bytes_read)
+            : ReadFile(file_handles[i].host_handle, host_buffer, length, &host_bytes_read, NULL);
+        if (file_handles[i].afs_overlay) host_bytes_read = slot_bytes_read;
+        if (!host_read_ok) {
             status = RECOMP_STATUS_UNSUCCESSFUL;
             policy = "host-file-read-failed";
             break;
@@ -2585,6 +2621,7 @@ uint32_t recomp_kernel_close_file(uint32_t guest_handle, uint32_t owner)
         } else {
             entry->active = 0;
         }
+        if (!entry->active) afs_slots_close(entry);
         if (delete_on_close && !entry->active) {
             BOOL removed = entry->kind == FILE_HANDLE_DIRECTORY
                 ? RemoveDirectoryA(entry->host_path)

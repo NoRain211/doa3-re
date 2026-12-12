@@ -15,6 +15,11 @@ void recomp_dsound_api_reset(void);
    pumps read it from their own threads. */
 void recomp_dsound_set_output_suppressed(bool suppressed);
 bool recomp_dsound_output_suppressed(void);
+/* While set, the game's voices play silent but keep their host output going,
+   so the game's music resumes in place: the Jukebox's preview plays over the
+   game. Unlike suppression it changes nothing a rollback replays. */
+void recomp_dsound_set_output_muted(bool muted);
+bool recomp_dsound_output_muted(void);
 /* Buffers and the listener, for a frame snapshot. Restore stops host voices
    whose buffer the abandoned timeline changed. Both take the audio lock. */
 size_t recomp_dsound_api_state_size(void);

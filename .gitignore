@@ -20,6 +20,9 @@ tools/disasm/output/
 # Built by tools/package_test.py --launchers .
 /Launcher.exe
 /DOA3.exe
+/JukeboxEditor.exe
+# Fetched by tools/import_soundtrack.py for DOA4's audio.
+tools/ffmpeg/
 
 # Game and console artifacts
 *.xbe
