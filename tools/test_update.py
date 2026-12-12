@@ -95,9 +95,12 @@ class UpdateTest(unittest.TestCase):
                     raise PermissionError("in use")
                 return real_write(path, data)
 
+            package = archive({"DOA3-2/tools/python/python.exe": "same",
+                               "DOA3-2/tools/python/DLLs/_ssl.pyd": "new"})
+            # The install must match the ZIP's mode too (writestr records 0o600), or it is a changed entry.
+            (python / "python.exe").chmod(package.getinfo("DOA3-2/tools/python/python.exe").external_attr >> 16 & 0o777)
             with mock.patch.object(Path, "write_bytes", locked):
-                update.unpack(archive({"DOA3-2/tools/python/python.exe": "same",
-                                       "DOA3-2/tools/python/DLLs/_ssl.pyd": "new"}))
+                update.unpack(package)
             self.assertEqual((python / "DLLs" / "_ssl.pyd").read_text(), "new")
             self.assertEqual((python / "DLLs" / "_ssl.pyd.old").read_text(), "old")
             self.assertFalse((python / "python.exe.old").exists())

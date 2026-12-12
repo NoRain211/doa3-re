@@ -380,6 +380,11 @@ bool recomp_rollback_ring_hash(const RecompRamRange *ignored, size_t count, uint
     return ring_ram.ram != NULL && recomp_snapshots_hash(&ring_ram, ignored, count, hash);
 }
 
+const RecompGuestSnapshots *recomp_rollback_ring_ram(void)
+{
+    return &ring_ram;
+}
+
 RecompSyncTestResult recomp_synctest_frame(uint32_t swap_counter)
 {
     read_env();

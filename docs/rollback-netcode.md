@@ -164,6 +164,75 @@ DirectSound, the soundtrack, CRI, the D3D models (the presenter and its
 window stay), threads, fibers, kernel memory, interrupts, video, the heap,
 input, the clock, the boot fast-forward and the Analog Button fix.
 
+## Desync checks
+
+Each side hashes guest RAM, without SyncTest's ignored ranges, at frame 1
+and every 30th frame, and the other side compares. Frame 0 runs in lockstep
+on both sides' pads, so a difference at frame 1 was already in guest RAM
+before the session: it is logged as `(session start, report only)` and the
+session goes on, and frame 30 decides whether the match desynced. A
+difference at a later check ends the session.
+
+A difference also writes a dump to `private/play-logs/desync-*.bin`, at most
+four a boot and one more for a frame-1 report
+(`recomp-runtime/netplay_desync_dump.cpp`). It holds the per-page hashes of
+each confirmed check still kept, taken from the rollback ring's own hash
+pass, and guest RAM as of the newest check with the ignored ranges zeroed.
+That image is kept up to date by copying only the pages whose hash changed
+at each check, so a check costs no full copy. With both players' dumps,
+`python tools/desync_diff.py mine.bin theirs.bin` prints the address runs of
+the pages that differ at each shared check frame and, when both images are
+of the same frame, the bytes that differ. The tool reads private logs and
+does not ship in the release. Ported from DOA2U `15579edd`, which dumps only
+its Live fight ranges; DOA3 has no such ranges, so it keeps the page hashes
+of all of guest RAM and one image instead.
+
+## Netplay stats
+
+NETPLAY SETTINGS' **NETWORK DISPLAY** row, in the Versus menu, picks the
+corner readout of a session: **off**, **ping**, or **full**. At **full** it
+draws four lines over every presented frame of a session
+(`recomp-runtime/netplay_stats.c`):
+
+- `PING`: the transport's pad round trip (`rtt_ms`, `--` until a sample
+  exists and in a Loopback run, which has no peer): the time from stamping a
+  pad to the other side's ack of it. The ack rides the other side's next
+  packet, so the figure is the network plus up to one of its frames, and it
+  keeps its last value while a wait goes on, since no new pad is stamped. It
+  reads higher than an ICMP ping and does not measure a stall. `PING n+-j MS`
+  adds the smoothed round-trip jitter (`rtt_jitter_ms`, the mean deviation of
+  each sample from the smoothed round trip) once it is above 0. Pads first
+  sent before the other side's first packet are not timed, so its start-up is
+  not counted as a round trip.
+- `DELAY d F WIN n F`: the input delay the room picked, and the frames this
+  side may run ahead of the other's pads (`session.window`, at most
+  `RECOMP_ROLLBACK_WINDOW`), or `LOCKSTEP` while the window is closed (menus
+  and the frames around a live round). A Loopback run shows its full window;
+  its generated peer's lateness is `RECOMP_ROLLBACK_LAG`.
+- `ROLLBACK last/most`: the frames the newest rewind ran again, and the most
+  any rewind ran again in the last second. The meter keeps a 48-bucket ring
+  of 125 ms buckets (six seconds) of ping, deepest rewind and stalls; "most"
+  slides over its last eight buckets.
+- `NET OK`, `NET STALL` or `NET TEST` (Loopback), then `P2P` or `RELAY` for
+  the route the matchmaker gave the session. `NET STALL` shows for a
+  second after a frame waited 17 ms or more for the other player's pads in a
+  rollback window: the other side is more than the window behind, and the
+  player saw a hitch. Lockstep frames wait for the other side by design and
+  never count. A wait of a second or more shows the session's own waiting
+  panel, not this one, and an opponent who left ends the session and hides it.
+
+The runner samples it at every Swap, whether the row is on or not, so a
+session that starts with it on shows that session's numbers from its first
+frame, never the last one's, and a session that ends clears it. A connected
+session follows the row's three values; a `RECOMP_ROLLBACK` run, which has no
+room, draws nothing below **full**. It draws the runtime's overlay text and
+reads the session's own counters; it writes no guest memory, input record or
+desync hash, so it is safe online and the two players may see different
+numbers. A replay plays a recording back and draws none.
+
+These are ported from DOA2U (`#382` and the data layer of `#481`); DOA2U's
+ImGui panel and graph and its Xbox Live fallback states are not.
+
 ## Results
 
 All on one machine, each runner in its own hardlinked play folder, from the
@@ -181,8 +250,19 @@ whose `.recomp-storage` starts alike, or the game loads different saves:
 
 Each frame run again costs about 5 ms with one frame of rollback and 7.4 ms
 at eight, against 3.7 ms in DOA2U, so about two frames of rollback fit beside
-the live frame in a 60 Hz frame. The room suggests an input delay of half
-the round trip, which leaves rollback for jitter.
+the live frame in a 60 Hz frame. The room suggests the input delay that
+leaves the other side predicting at most those two frames: half the room's
+ping in frames, rounded up, plus the frame a pad waits to be sent, less two,
+at most 4 (`recomp_netplay_input_delay_for`, DOA2U `cd2f85e0`). The room's
+ping is one sample through the matchmaker, so the suggestion counts no
+jitter. Both sides still run the one delay the room picks.
+
+Frame sync compares each side's advantage over the last 16 frames and, when
+this side leads by a quarter frame or more, spreads the lead over the next
+frames in 1/16-frame steps of the 60 Hz grid, so it never shows as a held
+frame (`recomp_netplay_sync_slew`, DOA2U `49fdd332` and `68c71485`). A
+smaller lead is jitter and is left alone. It then waits for the steps to
+drain and 16 more frames before it measures again.
 
 Shorter hitches in a live round are logged once per second when the second
 had one: the time this side waited for the other player's pads after its
@@ -199,6 +279,98 @@ with how long it took.
 The snapshot, pad, hidden-draw and timing changes above are ported from
 DOA2U (`ae35d38`, `1dae1ee` and `e5fe8f0`) and have not been measured in
 DOA3; the timings on this page predate them.
+
+## Hidden draw skips
+
+DOA2U (`#482`, `#426`) skips audited pure-draw game functions on frames run
+again, which saves the game code that only builds draws the frame adapter
+then drops. DOA3 has the same mechanism (`recomp-runtime/hidden_draw_skip.c`)
+but binds no function yet: the audit below found none that is safe.
+
+A bound function is wrapped in its build's `program_forwards*.c`:
+
+```c
+extern void sub_00012345_gen(void);
+RECOMP_HIDDEN_DRAW_SKIP(00012345, 4u) /* RET 4 */
+```
+
+The lifter then emits the body as `sub_00012345_gen` and sends every call
+to the wrapper. On a frame run again
+(`recomp_netplay_hidden_frame()`: a session is active and the frame is
+behind the frontier), the wrapper pops the return address and the
+function's `RET N` bytes and returns; on every other frame it runs the body.
+`RECOMP_NETPLAY_SKIP_HIDDEN_DRAWS=0` turns it off. `program_forwards_jp.c`
+also builds DOA3++, so a Japan wrapper must hold for DOA3++ as well.
+
+### Why DOA3 needs a stricter rule than DOA2U
+
+DOA2U compares and keeps only its fight ranges (`kept[]`), so a skipped
+draw may write render state outside them. DOA3 has no such ranges: the
+desync check hashes all of guest RAM except kernel data and the fiber,
+thread and kernel stacks, and both peers compare that hash for the same
+confirmed frame. One peer can run that frame again hidden while the other
+ran it visibly. Any guest write that a skip leaves out then shows as a
+desync, even one the next visible frame would overwrite. A function can
+therefore be bound only when its whole call tree:
+
+- writes no guest memory except its own stack frame below the return
+  address (this also excludes any RNG, whose state is guest RAM);
+- calls only functions that meet the same rule, or the three draw entries
+  `D3DDevice_DrawVertices`, `DrawVerticesUP` and `DrawIndexedVertices`.
+  Their adapters already drop every draw on a hidden frame and save none of
+  its state (`submit_doa3_draw`);
+- has no indirect call or jump, string store, `fldcw` or I/O instruction;
+- saves and restores EBX, ESI, EDI and EBP, and returns with one `RET N`;
+- has that `RET N` in USA 3.0, Japan 3.1, DOA3++ and Europe 3.2.
+
+Every other D3D setter writes guest RAM or host model state that later
+frames read. The generated setters (`SetTransform`, `SetStreamSource`,
+resource code) write the device object and push buffer in guest RAM. Most
+replaced render-state setters write a guest shadow
+(`d3d_render_state_adapter.c`), and `SetRenderState_Simple` changes the
+host render-state model.
+
+### Audit
+
+A Capstone pass over each XBE checked every direct call target. It followed
+every direct jump and recursed into every direct call. It tracked ESP and
+EBP to place each store, and rejected a function at the first rule it
+broke. A function with no draw call in its tree is not a candidate. The
+pass checked itself on the functions it accepts: they are leaf and math
+helpers that only read memory and write their own frame.
+
+| Build | Draw entries (UP, plain, indexed) | Direct calls to them | Functions checked | Pass the rule | Pass and reach a draw |
+|---|---|---|---|---|---|
+| USA 3.0 | `0x1B3760`, `0x1B38A0`, `0x1B3940` | 40 | 6,190 | 472 | 0 |
+| Japan 3.1 | `0x1DF490`, `0x1DF5F0`, `0x1DF690` | 40 | 6,047 | 418 | 0 |
+| DOA3++ 1.46a | as Japan | 40 | 6,025 | 418 | 0 |
+| Europe 3.2 | `0x1DFDD0`, `0x1DFF30`, `0x1DFFD0` | 40 | 6,070 | 415 | 0 |
+
+No function that reaches a draw passes in any build, so nothing is bound.
+The USA functions that call a draw entry directly fail for these reasons:
+
+- They call state setters before they draw: `SetVertexShader`, `SetTexture`,
+  `SetRenderState_Simple` and `SetTransform` (for example `0x6D9A0`,
+  `0x6DC80`, `0x6DD10`, `0x144520`, `0x156E30`, `0x158DE0`).
+- They write globals directly: the D3D global at `0x1C046C`, set right
+  after `SetRenderState_Simple`, and in the `0x156930`-`0x159440` family
+  the counter at `0x99A1F0` (set or incremented on every call) and the
+  words at `0x484BE8`-`0x484BF0`.
+- They fill vertex data through object pointers or indexed stores in guest
+  RAM (`0x11E250`, `0x120ED0`, `0x122890`, `0x139010`, `0x139690`,
+  `0x139960`).
+- They dispatch through a jump table, which a static pass cannot follow
+  (`0x69CA0`).
+
+The Japan, DOA3++ and Europe functions fail in the same ways. A function
+could still be bound by hand-proving that each skipped write is restored
+before the next hash and before any read. That is a per-frame property,
+not a static one, so it is left to a hand-written replacement of the draw
+pass, not to a skip.
+
+The audit script and its output stay private, since they read the XBEs.
+To repeat it, run the same pass against all four `default.xbe` files and
+check that the counts match the table.
 
 ## Limits
 

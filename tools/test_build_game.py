@@ -5,6 +5,7 @@ import io
 import http.client
 import json
 import os
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -305,11 +306,33 @@ class BuildRecordTests(unittest.TestCase):
 
     def test_cache_made_in_another_folder_is_moved(self):
         with tempfile.TemporaryDirectory() as folder:
-            build = Path(folder) / "build"
+            build, source = Path(folder) / "build", Path(folder) / "recomp-runtime"
+            old = Path(folder) / "old"
+            (build / "_deps/sdl3-subbuild").mkdir(parents=True)
+            self.assertFalse(build_game.cache_moved(build, source))  # no cache yet
+            for made_in, home, subbuilt_in, moved in (
+                    (build, source, build / "_deps/sdl3-subbuild", False),
+                    (old / "build", source, build / "_deps/sdl3-subbuild", True),
+                    (build, old / "recomp-runtime", build / "_deps/sdl3-subbuild", True),
+                    (build, source, old / "build/_deps/sdl3-subbuild", True)):
+                (build / "CMakeCache.txt").write_text(f"CMAKE_CACHEFILE_DIR:INTERNAL={made_in.as_posix()}\n"
+                                                      f"CMAKE_HOME_DIRECTORY:INTERNAL={home.as_posix()}\n")
+                (build / "_deps/sdl3-subbuild/CMakeCache.txt").write_text(
+                    f"CMAKE_CACHEFILE_DIR:INTERNAL={subbuilt_in.as_posix()}\n")
+                self.assertEqual(build_game.cache_moved(build, source), moved, (made_in, home, subbuilt_in))
+            # A subbuild left at an old path counts even after the root cache was removed.
+            (build / "CMakeCache.txt").unlink()
+            self.assertTrue(build_game.cache_moved(build, source))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows paths ignore case and slash direction")
+    def test_cache_path_case_and_slashes_do_not_count_as_moved(self):
+        with tempfile.TemporaryDirectory() as folder:
+            build, source = Path(folder) / "build", Path(folder) / "recomp-runtime"
             build.mkdir()
-            for made_in, moved in ((build, False), (Path(folder) / "old" / "build", True)):
-                (build / "CMakeCache.txt").write_text(f"CMAKE_CACHEFILE_DIR:INTERNAL={made_in.as_posix()}\n")
-                self.assertEqual(build_game.cache_moved(build), moved)
+            (build / "CMakeCache.txt").write_text(
+                f"CMAKE_CACHEFILE_DIR:INTERNAL={build.as_posix().swapcase()}\n"
+                f"CMAKE_HOME_DIRECTORY:INTERNAL={str(source).upper()}\n")
+            self.assertFalse(build_game.cache_moved(build, source))
 
     def test_installed_list_keeps_every_version_most_recent_last(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(build_game, "ROOT", Path(folder)):

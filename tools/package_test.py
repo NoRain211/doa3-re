@@ -18,7 +18,11 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 # Agent notes and dev-only submodule metadata stay out of the tester package.
 SUBMODULES = ("tools/xboxrecomp", "third_party/smaa")
-EXCLUDE = {"AGENTS.md", ".gitmodules", *SUBMODULES}
+# Netplay pairs builds whose trees match (recomp-runtime/CMakeLists.txt reads NETPLAY), so a hotfix
+# to anything else, such as tools or launchers, keeps pairing with the release before it.
+NETPLAY_TREES = ("recomp-runtime", "xbe", "tools/xboxrecomp")
+# desync_diff.py reads two players' private/play-logs dumps: a developer tool, not for players.
+EXCLUDE = {"AGENTS.md", ".gitmodules", "tools/desync_diff.py", "tools/test_desync_diff.py", *SUBMODULES}
 # The build reads only SMAA.hlsl and Textures; the demo is 48 MB of media.
 SKIP = "third_party/smaa/Demo/"
 # extract-xiso.exe and its LICENSE.TXT, copied from the DOAXBV alpha package.
@@ -64,6 +68,13 @@ def archive(cwd, prefix):
         for member in tar.getmembers():
             if member.isfile() and member.name not in EXCLUDE:
                 yield prefix + member.name, tar.extractfile(member).read(), member.mode
+
+
+def write_identity(files, name, version):
+    """Adds VERSION, which tools/update.py compares with the newest release, and NETPLAY, the tree IDs netplay pairs on."""
+    trees = git("rev-parse", *(f"HEAD:{tree}" for tree in NETPLAY_TREES)).decode().split()
+    files.append((f"{name}/VERSION", f"{version}\n".encode(), 0o644))
+    files.append((f"{name}/NETPLAY", " ".join(trees).encode(), 0o644))
 
 
 def build_launchers(out_dir, version=None):
@@ -164,8 +175,7 @@ def main():
             files += [(f"{name}/{exe}", (launchers / exe).read_bytes(), 0o755) for exe in LAUNCHERS]
     readme = ROOT / "docs" / ("building.md" if unix else "test-release.md")
     files.append((f"{name}/README.txt", readme.read_bytes(), 0o644))
-    # tools/update.py reads the installed version from here; a checkout has no VERSION and is never updated.
-    files.append((f"{name}/VERSION", f"{version}\n".encode(), 0o644))
+    write_identity(files, name, version)  # a checkout has neither file and is never updated
     out.parent.mkdir(parents=True, exist_ok=True)
     partial = out.with_name(out.name + ".tmp")
     if unix:

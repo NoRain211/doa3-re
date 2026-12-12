@@ -4,6 +4,7 @@
 #include "xbox_memory_layout.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -238,6 +239,33 @@ int recomp_kernel_allocation_test(void)
     passed &= expect_u32("aligned inside free block", memory_call(166u, aligned_request, 5u), HEAP + 0x18000u);
     uint32_t head_request[] = {0x3000u, 0u, UINT32_MAX, 0x1000u, 4u};
     passed &= expect_u32("unaligned head kept free", memory_call(166u, head_request, 5u), HEAP + 0x15000u);
+
+    /* The table snapshot packs the used slots, so stale bytes past them must not matter. */
+    const RecompSyncTestModule *module = &recomp_kernel_memory_module;
+    uint8_t *saved = malloc(module->size), *again = malloc(module->size);
+    passed &= expect_u32("snapshot buffers", saved != NULL && again != NULL, 1u);
+    if (saved == NULL || again == NULL) {
+        free(saved);
+        free(again);
+        return 0;
+    }
+    memset(saved, 0xaa, module->size);
+    memset(again, 0x55, module->size);
+    module->save(saved);
+    module->save(again);
+    passed &= expect_u32("equal saves compare equal", module->equal(saved, again, module->size), 1u);
+    /* Larger than any free block, so it takes a slot past the saved mark. */
+    recomp_test_heap_reset(HEAP + 0x1000u, -1);
+    const uint32_t grown = recomp_kernel_allocate_pool(0x10000u);
+    passed &= expect_u32("pool after save", grown != 0u, 1u);
+    module->save(again);
+    passed &= expect_u32("extra slot differs", module->equal(saved, again, module->size), 0u);
+    module->restore(saved);
+    memset(again, 0x55, module->size);
+    module->save(again);
+    passed &= expect_u32("restore drops slots past the snapshot", module->equal(saved, again, module->size), 1u);
+    free(saved);
+    free(again);
     return passed;
 }
 

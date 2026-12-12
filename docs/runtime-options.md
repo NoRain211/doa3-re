@@ -57,6 +57,7 @@ or test one.
 | `--replay <file>` | Plays a session's `.dr3r` replay (sessions keep them in `.recomp-storage/replays`) with the same build; stops with `replay:end`. |
 | `RECOMP_ROLLBACK=loopback` | From swap `RECOMP_ROLLBACK_START`, port 0 plays generated pads that arrive `RECOMP_ROLLBACK_LAG` frames late (default 4, at most 8). |
 | `RECOMP_ROLLBACK=udp:<local port>:<peer host>:<peer port>` | The same against another runner; `RECOMP_ROLLBACK_PLAYER` (0 or 1) and `RECOMP_ROLLBACK_DELAY` must suit both sides. |
+| `RECOMP_NETPLAY_SKIP_HIDDEN_DRAWS=0` | Runs audited pure-draw game functions on frames rollback runs again, instead of skipping them. On by default. No DOA3 function is bound yet ([rollback-netcode.md](rollback-netcode.md#hidden-draw-skips)). |
 | `RECOMP_ROLLBACK_FRAMES` with `RECOMP_ROLLBACK_DUMP` | At that session frame every pad is confirmed, guest RAM goes to the file without the ranges SyncTest ignores, and the runner exits 0. Also stops lobby sessions and replays. |
 | `RECOMP_SYNCTEST=1` or `loop` | Saves the frame at each Present or Swap from swap `RECOMP_SYNCTEST_START`, runs `RECOMP_SYNCTEST_FRAMES` frames, rewinds, runs them again and compares; `loop` keeps checking. Turns on the deterministic clock. |
 

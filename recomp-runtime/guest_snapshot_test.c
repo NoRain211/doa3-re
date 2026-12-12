@@ -1,3 +1,9 @@
+#ifdef __linux__
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#endif
+
 #include "guest_snapshot.h"
 
 #include <stdio.h>
@@ -7,6 +13,9 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#ifdef __linux__
+#include <unistd.h>
 #endif
 
 enum { PAGE = RECOMP_SNAPSHOT_PAGE_SIZE, PAGES = 256, RAM_SIZE = PAGES * PAGE };
@@ -58,6 +67,20 @@ static bool read_file_into(uint8_t *target)
     CloseHandle(file);
     return ok;
 }
+#elif defined(__linux__)
+/* Host reads fill guest RAM from the kernel, which userfaultfd must see too. */
+static bool read_file_into(uint8_t *target)
+{
+    int fds[2];
+    uint8_t bytes[PAGE];
+    if (pipe(fds) != 0) return false;
+    memset(bytes, 0x5a, sizeof bytes);
+    const bool ok = write(fds[1], bytes, PAGE) == PAGE && read(fds[0], target, PAGE) == PAGE &&
+        target[0] == 0x5au;
+    close(fds[0]);
+    close(fds[1]);
+    return ok;
+}
 #endif
 
 static int run(uint8_t *ram, bool write_watch, const char *mode)
@@ -79,7 +102,7 @@ static int run(uint8_t *ram, bool write_watch, const char *mode)
     if (!recomp_snapshots_load(&s, 0u) || memcmp(ram, second, RAM_SIZE) != 0) {
         return fail(mode, "load did not undo unsaved writes");
     }
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
     if (write_watch) {
         if (!read_file_into(ram + 30 * PAGE)) return fail(mode, "ReadFile into guest RAM");
         if (!recomp_snapshots_load(&s, 0u) || memcmp(ram, second, RAM_SIZE) != 0) {
@@ -183,8 +206,37 @@ static int run(uint8_t *ram, bool write_watch, const char *mode)
     return 0;
 }
 
+/* Allocate, snapshot, undo and free twice over: a freed block's tracking must
+   not leak into the next, and a failed or absent tracker only costs speed. */
+static int allocated(void)
+{
+    for (int round = 0; round < 2; ++round) {
+        bool write_watch = false;
+        uint8_t *ram = recomp_guest_ram_allocate(RAM_SIZE, &write_watch);
+        RecompGuestSnapshots s;
+        if (ram == NULL || !recomp_snapshots_init(&s, ram, RAM_SIZE, write_watch, 2u)) {
+            return fail("allocated", "allocate and init");
+        }
+#ifdef _WIN32
+        if (!s.write_watch) return fail("allocated", "Windows RAM is not watched");
+#endif
+        if (s.write_watch != write_watch) return fail("allocated", "init dropped write watch");
+        fill(ram, 40, 0x41);
+        fill(ram, 41, 0x42);
+        if (!recomp_snapshots_save(&s) || s.records[s.newest].count != 2u) return fail("allocated", "save");
+        fill(ram, 42, 0x43);
+        if (!recomp_snapshots_load(&s, 1u) || ram[40 * PAGE] != 0u || ram[42 * PAGE] != 0u) {
+            return fail("allocated", "load");
+        }
+        recomp_snapshots_free(&s);
+        recomp_guest_ram_free(ram);
+    }
+    return 0;
+}
+
 int main(void)
 {
+    if (allocated() != 0) return 1;
     bool write_watch = false;
     uint8_t *ram = recomp_guest_ram_allocate(RAM_SIZE, &write_watch);
     if (ram == NULL) return fail("allocate", "guest RAM");
