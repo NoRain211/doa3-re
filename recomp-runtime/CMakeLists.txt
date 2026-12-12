@@ -698,6 +698,12 @@ if(RECOMP_PROGRAM_DIR)
         d3d_draw_adapter.c
         costume_inject.c
         costume_teams.c
+        combo_hud.c
+        combo_hud_model.c
+        frame_meter.c
+        frame_data.c
+        frame_data_doa3.c
+        hold_feedback.c
         suit_recipe.c
         suit_joints.c
         suit_hands.c
@@ -707,7 +713,13 @@ if(RECOMP_PROGRAM_DIR)
         body_joints.c
         free_camera.c
         free_camera_adapter.c
+        hud_text.c
+        hud_text_doa3.c
         menu_quit.c
+        vs_cpu.c
+        cpu_costume.c
+        stage_select.c
+        select_memory.c
         quit_icon.c
         scene_freeze.c
         scene_freeze_adapter.c
@@ -996,6 +1008,16 @@ if(NOT MSVC)
     target_link_libraries(recomp_menu_quit_test PRIVATE m)
 endif()
 add_executable(recomp_overlay_text_test overlay_text.c overlay_text_test.c)
+# The selects: Versus against the CPU, random CPU costumes (Japan and USA
+# calling conventions), Stage Select's Random default and remembered picks.
+add_executable(recomp_vs_cpu_test vs_cpu.c vs_cpu_test.c)
+add_executable(recomp_cpu_costume_test cpu_costume.c cpu_costume_test.c)
+target_compile_definitions(recomp_cpu_costume_test PRIVATE RECOMP_DOA3_JP_BINDINGS)
+add_executable(recomp_cpu_costume_usa_test cpu_costume.c cpu_costume_test.c)
+add_executable(recomp_stage_select_test stage_select.c stage_select_test.c)
+add_executable(recomp_select_memory_test select_memory.c stage_select.c select_memory_test.c)
+add_executable(recomp_select_memory_jp_test select_memory.c stage_select.c select_memory_test.c)
+target_compile_definitions(recomp_select_memory_jp_test PRIVATE RECOMP_DOA3_JP_BINDINGS)
 add_executable(recomp_scene_freeze_test scene_freeze.c scene_freeze_test.c)
 add_executable(recomp_screenshot_test screenshot.c screenshot_test.c)
 if(WIN32)
@@ -1036,6 +1058,12 @@ add_test(NAME recomp-runtime-costume-teams COMMAND recomp_costume_teams_test)
 add_test(NAME recomp-runtime-quit-prompt COMMAND recomp_quit_prompt_test)
 add_test(NAME recomp-runtime-menu-quit COMMAND recomp_menu_quit_test)
 add_test(NAME recomp-runtime-overlay-text COMMAND recomp_overlay_text_test)
+add_test(NAME recomp-runtime-vs-cpu COMMAND recomp_vs_cpu_test)
+add_test(NAME recomp-runtime-cpu-costume COMMAND recomp_cpu_costume_test)
+add_test(NAME recomp-runtime-cpu-costume-usa COMMAND recomp_cpu_costume_usa_test)
+add_test(NAME recomp-runtime-stage-select COMMAND recomp_stage_select_test)
+add_test(NAME recomp-runtime-select-memory COMMAND recomp_select_memory_test)
+add_test(NAME recomp-runtime-select-memory-jp COMMAND recomp_select_memory_jp_test)
 add_test(NAME recomp-runtime-scene-freeze COMMAND recomp_scene_freeze_test)
 add_test(NAME recomp-runtime-screenshot COMMAND recomp_screenshot_test)
 add_test(NAME recomp-runtime-xbox-adpcm COMMAND recomp_xbox_adpcm_test)
@@ -1199,6 +1227,24 @@ add_test(NAME recomp-runtime-doa3-pp COMMAND recomp_doa3_pp_test)
 
 add_executable(recomp_costume_pages_test costume_pages.c costume_pages_test.c)
 add_test(NAME recomp-runtime-costume-pages COMMAND recomp_costume_pages_test)
+
+add_executable(recomp_hud_text_test hud_text.c hud_text_test.c)
+add_test(NAME recomp-runtime-hud-text COMMAND recomp_hud_text_test)
+
+add_executable(recomp_combo_hud_model_test combo_hud_model.c combo_hud_model_test.c)
+if(NOT MSVC)
+    target_link_libraries(recomp_combo_hud_model_test PRIVATE m)
+endif()
+add_test(NAME recomp-runtime-combo-hud-model COMMAND recomp_combo_hud_model_test)
+
+add_executable(recomp_frame_meter_test frame_meter.c frame_meter_test.c)
+add_test(NAME recomp-runtime-frame-meter COMMAND recomp_frame_meter_test)
+
+add_executable(recomp_frame_data_test frame_data.c frame_meter.c frame_data_test.c)
+add_test(NAME recomp-runtime-frame-data COMMAND recomp_frame_data_test)
+
+add_executable(recomp_hold_feedback_test hold_feedback.c hold_feedback_test.c)
+add_test(NAME recomp-runtime-hold-feedback COMMAND recomp_hold_feedback_test)
 
 add_executable(recomp_math_test recomp_math.c recomp_math_test.c)
 add_test(NAME recomp-runtime-math COMMAND recomp_math_test)

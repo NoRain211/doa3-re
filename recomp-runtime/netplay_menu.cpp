@@ -13,6 +13,7 @@
 #include "rollback.h"
 #include "runtime.h"
 #include "stop_report.h"
+#include "vs_cpu.h"
 
 #include <algorithm>
 #include <atomic>
@@ -450,7 +451,9 @@ static void draw()
             recomp_overlay_text(600.0f - recomp_overlay_text_width(room, 2.0f), 182.0f, 2.0f, White, room);
         }
         recomp_overlay_text(40.0f, 362.0f, 2.0f, White,
-            menu.cursor == VersusHost && menu.privateRoom ? "ONLY PLAYERS WITH YOUR ADDRESS CAN JOIN." : details[menu.cursor]);
+            menu.cursor == VersusHost && menu.privateRoom ? "ONLY PLAYERS WITH YOUR ADDRESS CAN JOIN."
+            : menu.cursor == VersusLocal && recomp_vs_cpu_available() ? "TWO CONTROLLERS, OR ONE AGAINST THE CPU."
+            : details[menu.cursor]);
         footer(menu.cursor == VersusHost ? "LEFT/RIGHT ROOM   A SELECT   B BACK" : "A SELECT   B BACK");
         return;
     case Screen::Settings: {

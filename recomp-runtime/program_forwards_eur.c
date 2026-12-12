@@ -15,7 +15,12 @@
 #include "cri_adxm_adapter.h"
 #include "kernel_abi.h"
 #include "free_camera_adapter.h"
+#include "combo_hud.h"
+#include "hud_text.h"
 #include "menu_quit.h"
+#include "cpu_costume.h"
+#include "select_memory.h"
+#include "stage_select.h"
 
 #include <inttypes.h>
 #include <stddef.h>
@@ -146,6 +151,23 @@ void sub_00191110(void)
 extern void sub_000276F0_gen(void);
 void sub_000276F0(void) { recomp_free_camera_build(sub_000276F0_gen); }
 
+/* The CPU opponent's costume pick, cdecl (select slot, opponent index):
+   RECOMP_CPU_RANDOM_COSTUME=1 turns its default picks random (cpu_costume.c). */
+extern void sub_000769B0_gen(void);
+void sub_000769B0(void) { recomp_cpu_costume_pick(sub_000769B0_gen); }
+
+/* Stage Select's open (0x000D8530) and row input (0x000D79F0): Random by default
+   (stage_select.c). Remembered picks (select_memory.c): a pad's reset
+   (0x000CD580, record in ESI, cursor in AL) and the costume confirm (0x000CC800). */
+extern void sub_000D8530_gen(void);
+void sub_000D8530(void) { recomp_stage_select_open(sub_000D8530_gen); }
+extern void sub_000D79F0_gen(void);
+void sub_000D79F0(void) { recomp_stage_select_input(sub_000D79F0_gen); }
+extern void sub_000CD580_gen(void);
+void sub_000CD580(void) { recomp_select_memory_reset(sub_000CD580_gen); }
+extern void sub_000CC800_gen(void);
+void sub_000CC800(void) { recomp_select_memory_confirm(sub_000CC800_gen); }
+
 /* The main menu's Quit Game entry (menu_quit.c): the entry list (0x000CDD50),
    its reader by position (0x000CDD20), the two help line updates
    (0x000CE530, 0x000CBDA0), the carousel draw (0x000CE070), the two sprite
@@ -166,6 +188,16 @@ extern void sub_0006DD10_gen(void);
 void sub_0006DD10(void) { recomp_menu_quit_draw(sub_0006DD10_gen); }
 extern void sub_000D6420_gen(void);
 void sub_000D6420(void) { recomp_menu_quit_update(sub_000D6420_gen); }
+
+/* The frame's 2D pass (hud_text_doa3.c), its argument in EAX: the runner's
+   readouts are queued into the list it flushes. */
+extern void sub_00069390_gen(void);
+void sub_00069390(void) { recomp_hud_text_frame(sub_00069390_gen); }
+
+/* The combo damage pass (combo_hud.c): the lone-hit readout reads each
+   frame's damage before the pass consumes it. */
+extern void sub_000BF020_gen(void);
+void sub_000BF020(void) { recomp_combo_hud_damage_pass(sub_000BF020_gen); }
 
 /* D3D8 3925 draw, binding and render-state APIs. */
 void sub_001DE290(void) { recomp_program_manual_call(0x001de290u); }
@@ -224,6 +256,9 @@ void sub_0006BD30(void)
 /* Europe entry point -> the address its adapter is keyed by. Only these reach
    the adapters: other USA keys can be unrelated Europe functions. */
 static const uint32_t jp_manual[][2] = {
+    /* The life bar draw callbacks (combo_hud.c). */
+    {0x0006afb0u, 0x00067110u},
+    {0x0006aff0u, 0x00067140u},
     {0x0018d2a4u, 0x00164f50u},
     {0x0018d330u, 0x00164fdcu},
     {0x0018d343u, 0x00164fefu},

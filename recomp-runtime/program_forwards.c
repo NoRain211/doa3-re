@@ -11,7 +11,14 @@
 #include "stop_report.h"
 #include "cri_adxm_adapter.h"
 #include "free_camera_adapter.h"
+#include "combo_hud.h"
+#include "frame_data_doa3.h"
+#include "hud_text.h"
 #include "menu_quit.h"
+#include "cpu_costume.h"
+#include "select_memory.h"
+#include "stage_select.h"
+#include "vs_cpu.h"
 
 #include <inttypes.h>
 
@@ -186,3 +193,67 @@ extern void sub_0006D140_gen(void);
 void sub_0006D140(void) { recomp_menu_quit_draw(sub_0006D140_gen); }
 extern void sub_000D0060_gen(void);
 void sub_000D0060(void) { recomp_menu_quit_update(sub_000D0060_gen); }
+
+/* Versus against the CPU with one controller (vs_cpu.c): the main menu's mode
+   slots (0x000CFCE0), the Normal/Tag screen's input (0x000D1D40) and help
+   (0x000C9460), the match hand-off (0x000CEB20), and the fight's start
+   (0x00077A30), stage label (0x00052C20), match end (0x000711F0) and round
+   end (0x00077FF0), the result menu's choice (0x00082780) and AGAIN's re-roll
+   of Random picks (0x000CE2C0). */
+extern void sub_000CFCE0_gen(void);
+void sub_000CFCE0(void) { recomp_vs_cpu_slots(sub_000CFCE0_gen); }
+extern void sub_000D1D40_gen(void);
+void sub_000D1D40(void) { recomp_vs_cpu_battle_type(sub_000D1D40_gen); }
+extern void sub_000C9460_gen(void);
+void sub_000C9460(void) { recomp_vs_cpu_banner(sub_000C9460_gen); }
+extern void sub_000CEB20_gen(void);
+void sub_000CEB20(void) { recomp_vs_cpu_handoff(sub_000CEB20_gen); }
+extern void sub_00052C20_gen(void);
+void sub_00052C20(void) { recomp_vs_cpu_versus(sub_00052C20_gen); }
+extern void sub_00077FF0_gen(void);
+void sub_00077FF0(void) { recomp_vs_cpu_versus(sub_00077FF0_gen); }
+extern void sub_00077A30_gen(void);
+void sub_00077A30(void) { recomp_vs_cpu_start(sub_00077A30_gen); }
+extern void sub_000711F0_gen(void);
+void sub_000711F0(void) { recomp_vs_cpu_versus(sub_000711F0_gen); }
+extern void sub_00082780_gen(void);
+void sub_00082780(void) { recomp_vs_cpu_rematch(sub_00082780_gen); }
+extern void sub_000CE2C0_gen(void);
+void sub_000CE2C0(void) { recomp_vs_cpu_rematch_picks(sub_000CE2C0_gen); }
+
+/* The CPU opponent's costume pick, cdecl (select slot, opponent index):
+   RECOMP_CPU_RANDOM_COSTUME=1 turns its default picks random (cpu_costume.c). */
+extern void sub_00072130_gen(void);
+void sub_00072130(void) { recomp_cpu_costume_pick(sub_00072130_gen); }
+
+/* Stage Select's open (0x000D0D60) and row input (0x000D0EC0): Random by
+   default (stage_select.c). Remembered picks (select_memory.c): a pad's
+   reset (0x000C5460), the select init that resets them inline (0x000C55D0)
+   and the costume confirm (0x000C7200). */
+extern void sub_000D0D60_gen(void);
+void sub_000D0D60(void) { recomp_stage_select_open(sub_000D0D60_gen); }
+extern void sub_000D0EC0_gen(void);
+void sub_000D0EC0(void) { recomp_stage_select_input(sub_000D0EC0_gen); }
+extern void sub_000C5460_gen(void);
+void sub_000C5460(void) { recomp_select_memory_reset(sub_000C5460_gen); }
+extern void sub_000C55D0_gen(void);
+void sub_000C55D0(void) { recomp_select_memory_init(sub_000C55D0_gen); }
+extern void sub_000C7200_gen(void);
+void sub_000C7200(void) { recomp_select_memory_confirm(sub_000C7200_gen); }
+
+/* The frame's 2D pass (hud_text_doa3.c): the runner's readouts are queued into
+   the list it flushes, so they are drawn by the game's own sprite flush. */
+extern void sub_00065500_gen(void);
+void sub_00065500(void) { recomp_hud_text_frame(sub_00065500_gen); }
+
+/* The combo damage pass (combo_hud.c): the lone-hit readout reads each
+   frame's damage before the pass consumes it. */
+extern void sub_000B91E0_gen(void);
+void sub_000B91E0(void) { recomp_combo_hud_damage_pass(sub_000B91E0_gen); }
+
+/* Sparring's training readouts (frame_data_doa3.c): the interaction resolver,
+   once a game frame, and the hold resolver it calls for each side. */
+extern void sub_000B4580_gen(void);
+void sub_000B4580(void) { recomp_frame_data_resolve(sub_000B4580_gen); }
+extern void sub_000AD860_gen(void);
+void sub_000AD860(void) { recomp_hold_feedback_resolver(sub_000AD860_gen); }
