@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "menu_quit.h"
+#include "menu_categories.h"
 #include "d3d_texture_model.h"
 #include "doa3_build.h"
 #include "kernel_abi.h"
@@ -61,6 +62,9 @@ enum {
     SOUND_CONFIRM = 0x24u,
     CONFIRM_BUTTONS = 0x110u,        /* what the update's confirm tests: A and Start */
     LEFT_RIGHT = 0x0cu,
+    DPAD_UP = 0x01u, DPAD_DOWN = 0x02u,
+    SOUND_MOVE = 0x23u,              /* the carousel's tick in DOA2U; same engine, not heard here yet */
+    TABLE_ENTRIES = 10u,
 
     /* Two sprites the main menu never draws: a 128x128 picture of the select
        screens' set and a label's row from the HUD's text. The install checks
@@ -76,7 +80,7 @@ typedef struct Sprite {
     int left, top, width, height;
 } Sprite;
 
-static bool ready, label_made;
+static bool ready, label_made, categories_on;
 static int quit_position = -1;
 static uint32_t entry;       /* the 12-byte menu entry */
 static uint32_t help;        /* the help line */
@@ -396,7 +400,7 @@ static bool make_sprite(Sprite *sprite, uint32_t id, int width, int height, uint
 
 void recomp_menu_quit_install(void)
 {
-    ready = label_made = false;
+    ready = label_made = categories_on = false;
     quit_position = -1;
 #ifdef RECOMP_DOA3_EUR_BINDINGS
     /* Europe's main menu keeps 10-byte entries with three sprite ids each and
@@ -442,6 +446,8 @@ void recomp_menu_quit_install(void)
     set_u16(entry + 6u, (uint16_t)PICTURE_ID);
     set_u32(entry + 8u, HELP_NUMBER);
     ready = true;
+    categories_on = recomp_menu_categories_install();
+    if (categories_on) fprintf(stderr, "recomp menu quit: title categories on (Up/Down picks a mode)\n");
 #endif
 }
 
@@ -452,6 +458,12 @@ void recomp_menu_quit_build(RecompFunction original)
     original();
     quit_position = -1;
     if (!ready) return;
+    if (categories_on) {
+        uint32_t modes[TABLE_ENTRIES];
+        for (uint32_t i = 0u; i < TABLE_ENTRIES; ++i) modes[i] = u32(TABLE + 12u * i);
+        recomp_menu_categories_build(modes, TABLE_ENTRIES, recomp_memory(ORDER, RECOMP_MENU_CATEGORY_MAX_POSITIONS),
+            recomp_memory(COUNT, 1u));
+    }
     const uint32_t count = u8(COUNT);
     if (count >= 0x7fu) return;
     quit_position = (int)count;
@@ -597,29 +609,62 @@ void recomp_menu_quit_draw(RecompFunction original)
 
 /* The update's own test for a confirm on the entry under the cursor: settled,
    on Quit Game, and a pad that pressed A or Start without a d-pad edge. */
+static bool settled(void)
+{
+    return u16(MENU_STATE + 0xfau) == 0u && u16(MENU_STATE + 0xfcu) == 1u && u8(MENU_STATE + MENU_BUSY) == 0u;
+}
+
 static bool confirmed(void)
 {
-    if (u16(MENU_STATE + 0xfau) != 0u || u16(MENU_STATE + 0xfcu) != 1u || u8(MENU_STATE + MENU_BUSY) != 0u) return false;
-    if (!on_quit()) return false;
+    if (!settled() || !on_quit()) return false;
     for (unsigned pad = 0u; pad < 4u; ++pad)
         if ((u16(PAD_EDGES + 8u * pad) & CONFIRM_BUTTONS) != 0u && (u16(PAD_EDGES + 2u + 8u * pad) & LEFT_RIGHT) == 0u)
             return true;
     return false;
 }
 
+static void play_sound(uint32_t sound)
+{
+    const uint32_t eax = recomp_runtime.registers.eax, esi = recomp_runtime.registers.esi;
+#ifdef RECOMP_DOA3_JP_BINDINGS
+    recomp_runtime.registers.eax = sound;
+    recomp_runtime.registers.esi = 0u;
+    kernel_call_guest(PLAY_SOUND, NULL, 0u);
+#else
+    const uint32_t arguments[2] = {sound, 0u};
+    kernel_call_guest(PLAY_SOUND, arguments, 2u);
+#endif
+    recomp_runtime.registers.eax = eax;
+    recomp_runtime.registers.esi = esi;
+}
+
+/* Up and Down on a settled menu pick the mode of the category under the
+   cursor. The list is the game's own, so its drawer, help line and confirm
+   follow. The cursor is kept inside a list that condensing shortened. */
+static void pick_category_mode(void)
+{
+    if (!settled() || recomp_quit_prompt_open()) return;
+    const uint32_t count = u8(COUNT);
+    if (count == 0u) return;
+    if ((int8_t)u8(MENU_STATE + 0x1dcu) >= (int)count) *recomp_memory(MENU_STATE + 0x1dcu, 1u) = (uint8_t)(count - 1u);
+    int step = 0;
+    for (unsigned pad = 0u; pad < 4u; ++pad) {
+        const uint16_t edges = u16(PAD_EDGES + 2u + 8u * pad);
+        step += (edges & DPAD_DOWN) != 0u ? 1 : (edges & DPAD_UP) != 0u ? -1 : 0;
+    }
+    const int cursor = (int8_t)u8(MENU_STATE + 0x1dcu);
+    if (step != 0 && cursor >= 0 &&
+        recomp_menu_categories_cycle(recomp_memory(ORDER, RECOMP_MENU_CATEGORY_MAX_POSITIONS), count, (unsigned)cursor,
+            step > 0 ? 1 : -1))
+        play_sound(SOUND_MOVE);
+}
+
 void recomp_menu_quit_update(RecompFunction original)
 {
+    if (ready && categories_on) pick_category_mode();
     if (ready && quit_position >= 0 && !recomp_quit_prompt_open() && confirmed()) {
-        const uint32_t eax = recomp_runtime.registers.eax, esi = recomp_runtime.registers.esi;
-#ifdef RECOMP_DOA3_JP_BINDINGS
-        recomp_runtime.registers.eax = SOUND_CONFIRM;
-        recomp_runtime.registers.esi = 0u;
-        kernel_call_guest(PLAY_SOUND, NULL, 0u);
-#else
-        const uint32_t arguments[2] = {SOUND_CONFIRM, 0u};
-        kernel_call_guest(PLAY_SOUND, arguments, 2u);
-#endif
-        recomp_runtime.registers.esi = esi;
+        const uint32_t eax = recomp_runtime.registers.eax;
+        play_sound(SOUND_CONFIRM);
         recomp_quit_prompt_choose();
         fprintf(stderr, "recomp menu quit: quitting\n");
         kernel_return_caller_cleanup(eax);

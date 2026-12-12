@@ -182,7 +182,7 @@ bool recomp_free_camera_install(bool online)
         fprintf(stderr, "recomp free camera: off for this session\n");
     }
     recomp_input_host_set_capture_hook(online ? NULL : capture);
-    recomp_fiber_set_switch_hook(online ? NULL : recomp_scene_freeze_switch);
+    recomp_fiber_set_switch_hook(RECOMP_FIBER_SWITCH_SCENE_FREEZE, online ? NULL : recomp_scene_freeze_switch);
     recomp_scene_freeze_set_frame_hook(online ? NULL : frozen_frame);
     return !online;
 }

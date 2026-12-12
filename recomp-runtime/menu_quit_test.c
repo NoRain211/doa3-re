@@ -295,6 +295,46 @@ int main(void)
     position = 9u;
     expect("the last position of the shorter list", call(recomp_menu_quit_entry, &position, 1u) == entry);
 
+    /* Title categories (opt-in): the game's list is condensed before Quit Game
+       is added, and Up/Down on a category's slot rewrites its list entry. */
+    enum { ORDER = 0x00860d70u, TABLE = 0x00368480u };
+#ifdef _WIN32
+    _putenv("RECOMP_TITLE_CATEGORIES=1");
+#else
+    setenv("RECOMP_TITLE_CATEGORIES", "1", 1);
+#endif
+    make_game();
+    wr16(RECORDS + 12u * LABEL, 0u); /* the first install moved the label's left edge */
+    recomp_menu_quit_install();
+    static const uint32_t table_modes[10] = {0u, 1u, 2u, 3u, 4u, 5u, 6u, 8u, 0xau, 0xeu};
+    for (uint32_t i = 0u; i < 10u; ++i) { wr32(TABLE + 12u * i, table_modes[i]); wr8(ORDER + i, (uint8_t)i); }
+    wr32(COUNT, 10u);
+    call(recomp_menu_quit_build, &zero, 0u);
+    expect("the list is condensed, then Quit Game added", rd32(COUNT) == 6u && rd8(ORDER) == 0u &&
+        rd8(ORDER + 1u) == 1u && rd8(ORDER + 2u) == 5u && rd8(ORDER + 3u) == 7u && rd8(ORDER + 4u) == 8u);
+    wr16(STATE + 0xfau, 0u); wr16(STATE + 0xfcu, 1u); wr8(STATE + 0x224u, 0u); wr8(STATE + 0x1dcu, 1u);
+    sounds = 0u;
+    press(0u, 0u, 0x2u);
+    originals = 0u;
+    call(recomp_menu_quit_update, &zero, 0u);
+    expect("Down picks the next mode and ticks", rd8(ORDER + 1u) == 2u && sounds == 1u && last_sound == 0x23u &&
+        originals == 1u);
+    wr8(STATE + 0x1dcu, 0u);
+    call(recomp_menu_quit_update, &zero, 0u);
+    expect("a plain mode's slot stays", rd8(ORDER) == 0u && sounds == 1u);
+    wr8(STATE + 0x1dcu, 1u);
+    wr16(STATE + 0xfcu, 2u);
+    press(0u, 0u, 0x1u);
+    call(recomp_menu_quit_update, &zero, 0u);
+    expect("an unsettled menu keeps it", rd8(ORDER + 1u) == 2u && sounds == 1u);
+    wr16(STATE + 0xfcu, 1u);
+    call(recomp_menu_quit_update, &zero, 0u);
+    expect("Up goes back", rd8(ORDER + 1u) == 1u && sounds == 2u);
+    wr8(STATE + 0x1dcu, 9u);
+    press(0u, 0u, 0x1u);
+    call(recomp_menu_quit_update, &zero, 0u);
+    expect("a stale cursor is kept inside the list", rd8(STATE + 0x1dcu) == 5u);
+
     if (failures == 0) puts("menu quit: ok");
     return failures == 0 ? 0 : 1;
 }
